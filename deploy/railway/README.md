@@ -6,20 +6,20 @@ whole stack from one button.
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/folio)
 
-The template is published at <https://railway.com/deploy/folio>. If you prefer
-to see each part, follow "Without the template" to build the same project by
-hand in about five minutes.
+That button is the upstream Folio template at <https://railway.com/deploy/folio>.
+It does not deploy Orbia. Follow "Without the template" to run
+`ghcr.io/absir1949/orbia:latest`.
 
 **You need:** a Railway account on the Hobby plan or higher (the free trial's
 0.5 GB volume and RAM are too small), and the image
-`ghcr.io/evergreen-it-dev/folio` published and public.
+`ghcr.io/absir1949/orbia` published and public.
 
 ## Without the template
 
 1. **New Project** > **Empty project**.
 2. **+ Create** > **Database** > **Add PostgreSQL**.
 3. **+ Create** > **Database** > **Add Redis**.
-4. **+ Create** > **Docker Image** > `ghcr.io/evergreen-it-dev/folio:latest`. Name the service `folio`.
+4. **+ Create** > **Docker Image** > `ghcr.io/absir1949/orbia:latest`. Name the service `folio`.
 5. In the `folio` service open **Variables** and add the ones from the table below.
 6. **Settings** > **Networking** > **Generate Domain**, with port `4870`.
 7. Right-click the service (or **Settings** > **Volumes**) > **Attach volume**, mount path `/app/data`.
@@ -36,7 +36,7 @@ Three services, one volume.
 |---|---|---|
 | `Postgres` | Railway PostgreSQL template | Defaults |
 | `Redis` | Railway Redis template | Defaults |
-| `folio` | Docker image `ghcr.io/evergreen-it-dev/folio:latest` | Volume `/app/data`; public networking on port `4870`; healthcheck path `/api/health` |
+| `folio` | Docker image `ghcr.io/absir1949/orbia:latest` | Volume `/app/data`; public networking on port `4870`; healthcheck path `/api/health` |
 
 Variables of the `folio` service:
 

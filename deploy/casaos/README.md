@@ -41,8 +41,8 @@ open the app's settings before the first start and set it.
 
 ## Update
 
-Change the image tag (`v0.4.6`) to the new release in the app's settings, or
-install the newer store version. The database migrates itself on start.
+Change the image tag from `latest`, or pull the newer compose file.
+The database migrates itself on start.
 
 ## Backup
 

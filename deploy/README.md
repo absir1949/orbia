@@ -12,9 +12,10 @@ cd orbia
 docker compose up -d
 ```
 
-This repository does not publish a container image. The kits below still pull
-the upstream Folio image `ghcr.io/evergreen-it-dev/folio` (`linux/amd64` and
-`linux/arm64`) and do not run Orbia until you build from this tree.
+The kits below pull `ghcr.io/absir1949/orbia:latest` (`linux/amd64` and
+`linux/arm64`). Cloning this repository and running `docker compose up -d`
+at the root still builds from source (`build: .`, image `orbia:local`).
+That local image is a separate artifact from `:latest`.
 
 | Platform | What you do | Kit | Persistent disk |
 |---|---|---|---|
@@ -23,7 +24,7 @@ the upstream Folio image `ghcr.io/evergreen-it-dev/folio` (`linux/amd64` and
 | **Railway** | Click a button ([upstream template](https://railway.com/deploy/folio)) | [railway/](railway/) | yes (volume) |
 | **Render** | Click a button (Blueprint) | [render/](render/) and [`render.yaml`](../render.yaml) | paid plans only |
 | **DigitalOcean** | Droplet + cloud-init (App Platform is not possible) | [digitalocean/](digitalocean/) | yes (Droplet disk) |
-| **Dokploy** | Compose + template files | [dokploy/](dokploy/) (also in the official Dokploy template catalog) | yes |
+| **Dokploy** | Compose file in this repo. The hosted catalog entry is still upstream | [dokploy/](dokploy/) | yes |
 | **CapRover** | One-Click App YAML | [caprover/](caprover/) | yes |
 | **Easypanel** | Template files | [easypanel/](easypanel/) | yes |
 | **Portainer** | Paste a stack | [portainer/](portainer/) | yes |
@@ -32,11 +33,12 @@ the upstream Folio image `ghcr.io/evergreen-it-dev/folio` (`linux/amd64` and
 | **Umbrel** | App folder for umbrelOS | [umbrel/](umbrel/) | yes (app data) |
 | **CasaOS** | Import a Compose file | [casaos/](casaos/) | yes (`/DATA/AppData`) |
 
-On a home server opened over plain `http://` (Unraid, Umbrel, CasaOS),
-`PUBLIC_URL` must be that exact `http://` address with the 0.4.6 image these
-kits pin: when it is unset or `https`, the sign-in cookie is HTTPS-only and
-the browser drops it. From the next release `PUBLIC_URL` may be left empty
-there: the cookie follows the request's scheme and links follow its address.
+On a home server opened over plain `http://` (Unraid, Umbrel, CasaOS), set
+`PUBLIC_URL` to that exact `http://` address. If it is an `https` address
+while you open the app over http, the sign-in cookie is HTTPS-only and the
+browser drops it. When `PUBLIC_URL` is empty, the cookie follows the
+request's scheme. Invite and share links still need `PUBLIC_URL` when you
+want them to use a specific address.
 
 Serverless hosting (Vercel, Netlify, Cloudflare Pages, AWS Lambda) cannot run
 Orbia: it needs a disk and a process that stays alive.

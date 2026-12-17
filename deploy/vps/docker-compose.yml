@@ -1,6 +1,6 @@
 # One server: the app, PostgreSQL, Redis, and (optional) Caddy for automatic
 # HTTPS. Written for install.sh, which also creates the .env file next to this
-# one; works by hand too. ORBIA_IMAGE defaults to the upstream Folio image.
+# one; works by hand too. ORBIA_IMAGE defaults to ghcr.io/absir1949/orbia:latest.
 #
 #   docker compose up -d                  # plain http on ORBIA_PORT
 #   docker compose --profile https up -d  # automatic HTTPS for ORBIA_DOMAIN
@@ -10,7 +10,7 @@ name: orbia
 
 services:
   app:
-    image: ${ORBIA_IMAGE:-${FOLIO_IMAGE:-ghcr.io/evergreen-it-dev/folio:latest}}
+    image: ${ORBIA_IMAGE:-${FOLIO_IMAGE:-ghcr.io/absir1949/orbia:latest}}
     restart: unless-stopped
     ports:
       # 127.0.0.1 when HTTPS is on (Caddy reaches the app over the compose

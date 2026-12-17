@@ -14,11 +14,7 @@
 # Settings (environment variables, all optional):
 #   ORBIA_DOMAIN   wiki.example.com  -> automatic HTTPS with Caddy (needs DNS and ports 80/443)
 #   ORBIA_DIR      where to install (default: /opt/folio as root, ~/folio otherwise)
-#   ORBIA_IMAGE    image to run (default: ghcr.io/evergreen-it-dev/folio:latest)
-#                  That default is the upstream Folio image. This repository
-#                  does not publish a container image. To run Orbia, clone
-#                  https://github.com/absir1949/orbia and use docker compose
-#                  at the repository root (it builds locally).
+#   ORBIA_IMAGE    image to run (default: ghcr.io/absir1949/orbia:latest)
 #   ORBIA_PORT     port without a domain (default: 4870)
 #   ORBIA_RAW_BASE where the compose file is downloaded from
 #   ORBIA_YES=1    never ask questions
@@ -149,11 +145,6 @@ The stack is running.
   Backup:   cd $DIR && ./install.sh backup
 
 Questions: https://github.com/absir1949/orbia/issues
-
-If ORBIA_IMAGE is unset, this is the upstream Folio image
-(ghcr.io/evergreen-it-dev/folio), not Orbia. To run Orbia, clone
-https://github.com/absir1949/orbia and start Compose from the repository root.
-See docs/INSTALL.md.
 
 DONE
 case "$url" in http://*) echo "This address is plain http. Do not expose it to the internet; re-run with ORBIA_DOMAIN=your.domain for HTTPS." ;; esac

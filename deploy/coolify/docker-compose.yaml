@@ -1,5 +1,5 @@
 # Folio for Coolify: paste into "Docker Compose Empty" (see README.md).
-# Image: ghcr.io/evergreen-it-dev/folio, built for amd64 and arm64.
+# Image: ghcr.io/absir1949/orbia, built for amd64 and arm64.
 #
 # Coolify fills in the SERVICE_* variables below:
 #   SERVICE_URL_ORBIA_4870        the address of the app (with https://) and the
@@ -10,7 +10,7 @@
 # Environment Variables tab, ready to fill in.
 services:
   folio:
-    image: 'ghcr.io/evergreen-it-dev/folio:${ORBIA_TAG:-${FOLIO_TAG:-latest}}'
+    image: 'ghcr.io/absir1949/orbia:${ORBIA_TAG:-${FOLIO_TAG:-latest}}'
     environment:
       - SERVICE_URL_ORBIA_4870
       - NODE_ENV=production

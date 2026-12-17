@@ -1,4 +1,4 @@
-# documentation: https://github.com/evergreen-it-dev/folio/blob/main/docs/INSTALL.md
+# documentation: https://github.com/absir1949/orbia/blob/main/docs/INSTALL.md
 # slogan: Git-native collaborative wiki. Real-time editing, pages are files in your Git repository, AI agents included.
 # category: productivity
 # tags: wiki,documentation,knowledge-base,collaboration,git,markdown,confluence,notion,mcp
@@ -7,7 +7,7 @@
 
 services:
   folio:
-    image: 'ghcr.io/evergreen-it-dev/folio:${ORBIA_TAG:-${FOLIO_TAG:-latest}}'
+    image: 'ghcr.io/absir1949/orbia:${ORBIA_TAG:-${FOLIO_TAG:-latest}}'
     environment:
       - SERVICE_URL_ORBIA_4870
       - NODE_ENV=production

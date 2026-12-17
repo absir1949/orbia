@@ -3,11 +3,8 @@
 One server, Docker, one command. This is also what the Droplet, cloud-init and
 Hetzner-style installs use.
 
-The script downloads this repository's Compose file. `ORBIA_IMAGE` still
-defaults to the upstream Folio image `ghcr.io/evergreen-it-dev/folio:latest`,
-because this repository does not publish a container image. To run Orbia,
-clone <https://github.com/absir1949/orbia> and start Compose from the
-repository root. See [docs/INSTALL.md](../../docs/INSTALL.md).
+The script downloads this repository's Compose file and pulls
+`ghcr.io/absir1949/orbia:latest`. See [docs/INSTALL.md](../../docs/INSTALL.md).
 
 ## Requirements
 
@@ -58,7 +55,7 @@ lists them). After editing, apply with `docker compose up -d`.
 | `POSTGRES_PASSWORD` | generated | Applied when the database is first created. |
 | `ORBIA_SECRET` | generated | Encrypts saved Git tokens and personal AI keys. **Never change it.** |
 | `ORBIA_DOMAIN` | empty | Domain for the bundled Caddy (automatic HTTPS). |
-| `ORBIA_IMAGE` | `ghcr.io/evergreen-it-dev/folio:latest` | Upstream Folio image. This repository does not publish one. Pin a tag (`...:v0.1.0`) to update on your terms. |
+| `ORBIA_IMAGE` | `ghcr.io/absir1949/orbia:latest` | Image the script runs. `:latest` moves when a publish marks it latest. A `vX.Y.Z` tag exists only after that release tag is pushed. |
 | `ORBIA_PORT`, `ORBIA_BIND` | `4870`, `0.0.0.0` | Port, and which addresses may reach it. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_ALLOWED_DOMAINS` | empty | "Sign in with Google". |
 | `CURSOR_API_KEY` | empty | Shared AI assistant key. |

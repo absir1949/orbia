@@ -4,7 +4,7 @@ app = "folio-change-me"        # must be unique across Fly: pick your own
 primary_region = "ams"         # pick the region closest to your people
 
 [build]
-  image = "ghcr.io/evergreen-it-dev/folio:latest"
+  image = "ghcr.io/absir1949/orbia:latest"
 
 [env]
   NODE_ENV = "production"

@@ -23,13 +23,13 @@ Several authors publish templates with these names; any of them works as long
 as it runs a current PostgreSQL 17 and Redis or Valkey. Note the Unraid IP and
 the two ports (5432 and 6379 by default).
 
-## 2. Add the Folio container
+## 2. Add the Orbia container
 
 Until the template is listed in Community Applications, add it by URL:
 
 1. **Docker** tab > **Add Container**.
 2. In **Template**, paste
-   `https://raw.githubusercontent.com/evergreen-it-dev/folio/main/deploy/unraid/foliowiki.xml`
+   `https://raw.githubusercontent.com/absir1949/orbia/main/deploy/unraid/foliowiki.xml`
    (or choose it from the list once the page has loaded the template) and
    confirm.
 3. Fill in the fields:
@@ -44,12 +44,12 @@ Until the template is listed in Community Applications, add it by URL:
 4. **Apply**, then open the WebUI. The first account you create is the
    administrator.
 
-`PUBLIC_URL` matters. With `NODE_ENV=production` the session cookie is marked
-`Secure` unless `PUBLIC_URL` is explicitly an `http://` address, and a browser
-drops such a cookie on plain http, so sign-in appears to do nothing. Set it to
-exactly what is in your address bar, including the port. Behind a reverse proxy
-with TLS, set the `https://` address instead. Invite and share links are built
-from this value too.
+`PUBLIC_URL` matters. Set it to exactly what is in your address bar, including
+the port. If it is an `https://` address while you open the app over plain
+http, the session cookie is marked `Secure` and the browser drops it, so
+sign-in appears to do nothing. Behind a reverse proxy with TLS, set the
+`https://` address instead. Invite and share links are built from this value
+too.
 
 `ORBIA_SECRET` encrypts saved Git tokens and AI keys. Generate it once and
 never change it.
@@ -58,15 +58,16 @@ Optional (Advanced View): `CURSOR_API_KEY` for the built-in AI assistant,
 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `GOOGLE_ALLOWED_DOMAINS` for
 Google sign-in. The other variables are fixed and hidden.
 
-The template uses the `latest` tag, the usual choice for Unraid templates:
-Unraid shows an update badge and you update from the Docker tab. To stay on a
-version, change the **Repository** field to `ghcr.io/evergreen-it-dev/folio:0.4.6`.
+The template uses the `latest` tag. Unraid shows an update badge and you
+update from the Docker tab. To stay on one build, set the **Repository** field
+to a tag this repository has published, such as `ghcr.io/absir1949/orbia:vX.Y.Z`.
+A version tag appears only after that release tag is pushed.
 
 ## Update
 
-Docker tab > **Check for Updates** > **apply update** on the Folio container.
+Docker tab > **Check for Updates** > **apply update** on the Orbia container.
 The database migrates itself on start. Check the
-[release notes](https://github.com/evergreen-it-dev/folio/releases) first for
+[release notes](https://github.com/absir1949/orbia/releases) first for
 a major step.
 
 ## Backup

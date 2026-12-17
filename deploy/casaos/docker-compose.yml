@@ -1,7 +1,7 @@
 name: foliowiki
 services:
   foliowiki:
-    image: ghcr.io/evergreen-it-dev/folio:v0.4.6
+    image: ghcr.io/absir1949/orbia:latest
     container_name: foliowiki
     restart: unless-stopped
     deploy:
@@ -158,7 +158,7 @@ x-casaos:
 
       **Learn More:**
       - [Folio Website](https://foliowiki.online)
-      - [Folio on GitHub](https://github.com/evergreen-it-dev/folio)
+      - [Orbia on GitHub](https://github.com/absir1949/orbia)
   tips:
     before_install:
       en_US: |
@@ -179,7 +179,7 @@ x-casaos:
   release_notes:
     en_US: |-
       - First release of Folio (foliowiki) in the store, version 0.4.6.
-  website: "https://foliowiki.online"
-  repo: "https://github.com/evergreen-it-dev/folio"
-  support: "https://github.com/evergreen-it-dev/folio/issues"
-  docs: "https://github.com/evergreen-it-dev/folio/blob/main/docs/INSTALL.md"
+  website: "https://github.com/absir1949/orbia"
+  repo: "https://github.com/absir1949/orbia"
+  support: "https://github.com/absir1949/orbia/issues"
+  docs: "https://github.com/absir1949/orbia/blob/main/docs/INSTALL.md"

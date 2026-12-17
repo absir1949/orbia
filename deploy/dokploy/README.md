@@ -1,4 +1,4 @@
-# Folio Wiki on Dokploy
+# Orbia on Dokploy
 
 [Dokploy](https://dokploy.com/) is a self-hosted PaaS. Its templates are three
 files: a Compose file, a `template.toml` that says which service gets a domain
@@ -8,10 +8,10 @@ and which values to generate, and a `meta.json` for the catalog.
 
 ## Install from the Dokploy catalog
 
-Folio is in the official [Dokploy template catalog](https://github.com/Dokploy/templates/tree/main/blueprints/foliowiki). In your project choose
-**Create Service** > **Template**, search for **Folio**, and deploy. Dokploy
-generates the domain, the database password and the secret for you. After the
-first deploy, enable HTTPS on the domain (see [Using the template](#using-the-template)).
+Dokploy's hosted catalog still lists the upstream template
+([Dokploy/templates#1412](https://github.com/Dokploy/templates/pull/1412), id `foliowiki`).
+That listing is not this repository's image. To run Orbia, use the compose file
+in this directory.
 
 ## Install now (without the catalog)
 
@@ -44,7 +44,7 @@ templates repository's [CONTRIBUTING.md](https://github.com/Dokploy/templates/bl
 explains the preview that every pull request gets).
 
 After importing, Dokploy creates the domain with HTTPS switched off. The
-template sets `PUBLIC_URL` to `https://<domain>`, and Folio then marks the
+template sets `PUBLIC_URL` to `https://<domain>`, and Orbia then marks the
 session cookie `Secure`, so signing in works only once HTTPS is enabled for the
 domain (**Domains** > edit > HTTPS on, Let's Encrypt). If you serve the domain
 over plain http instead, change `PUBLIC_URL` in the **Environment** tab to the
@@ -60,13 +60,14 @@ The template was merged into the catalog on 2026-11-30
 `id` in `meta.json` and the main service name must all be `foliowiki`. Each
 blueprint has its own `meta.json` (there is no shared one). Run
 `node build-scripts/generate-meta.js --check` first, as their guide asks. The
-image is pinned to a release (`v0.4.6`) and `meta.json` carries the same
-version; bump both on every release.
+image in this directory is `ghcr.io/absir1949/orbia:latest`. `meta.json`
+records the catalog label. Dokploy's hosted catalog is unchanged until that
+pull request is updated.
 
 ## Update
 
-In the service, change the image tag in the compose file (for example from
-`v0.4.6` to a newer release), then deploy. The database migrates itself on
+In the service, pull the compose file again, or change the image tag from
+`latest` to a tag this repository has published, then deploy. The database migrates itself on
 start. Dokploy can
 schedule backups for its own database services; for the database inside this
 Compose file, use the commands below.

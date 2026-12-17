@@ -3,7 +3,7 @@
 # ORBIA_PORT is published; put your reverse proxy in front of it for HTTPS.
 services:
   app:
-    image: ${ORBIA_IMAGE:-${FOLIO_IMAGE:-ghcr.io/evergreen-it-dev/folio:latest}}
+    image: ${ORBIA_IMAGE:-${FOLIO_IMAGE:-ghcr.io/absir1949/orbia:latest}}
     restart: unless-stopped
     ports:
       - '${ORBIA_BIND:-${FOLIO_BIND:-0.0.0.0}}:${ORBIA_PORT:-${FOLIO_PORT:-4870}}:4870'

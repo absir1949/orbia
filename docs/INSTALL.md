@@ -757,23 +757,19 @@ on the Folio server: back up the data volume and the database as above.
 
 ## One-click and PaaS
 
-The kits under `deploy/` still pull the upstream Folio image
-(`ghcr.io/evergreen-it-dev/folio`, amd64 and arm64). This repository does not
-publish a container image, so those kits do not run Orbia. To run Orbia, clone
-this repository and start Compose from the repository root, as in
-[On your computer](#on-your-computer).
-
-Each kit's README still describes that upstream image: steps, settings,
-updating and backup.
+The kits under `deploy/` pull `ghcr.io/absir1949/orbia:latest` (linux/amd64
+and linux/arm64), published from this repository. Each kit's README has the
+steps, settings, update, and backup. Cloning the repository and running
+`docker compose up -d` at the root still builds from source instead.
 
 | Platform | How | Kit |
 |---|---|---|
-| Any Linux server | one command: `install.sh` (default image is still upstream Folio; see the kit README) | [deploy/vps](../deploy/vps/) |
+| Any Linux server | one command: `install.sh` | [deploy/vps](../deploy/vps/) |
 | Coolify | paste a Compose file (the upstream project runs its production on Coolify) | [deploy/coolify](../deploy/coolify/) |
 | Railway | [upstream template](https://railway.com/deploy/folio) | [deploy/railway](../deploy/railway/) |
 | Render | Blueprint, paid plan (disk) | [deploy/render](../deploy/render/) |
 | DigitalOcean | Droplet with cloud-init | [deploy/digitalocean](../deploy/digitalocean/) |
-| Dokploy | upstream catalog template (Create Service > Template > Folio), or compose + template files | [deploy/dokploy](../deploy/dokploy/) |
+| Dokploy | compose file in this repo (`ghcr.io/absir1949/orbia:latest`). The hosted Dokploy catalog entry is still the upstream listing | [deploy/dokploy](../deploy/dokploy/) |
 | CapRover | One-Click App | [deploy/caprover](../deploy/caprover/) |
 | Easypanel | template files | [deploy/easypanel](../deploy/easypanel/) |
 | Portainer | stack | [deploy/portainer](../deploy/portainer/) |

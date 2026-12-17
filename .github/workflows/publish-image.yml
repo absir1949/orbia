@@ -1,6 +1,6 @@
-# Builds the Folio image for amd64 and arm64 and publishes it to
-# ghcr.io/<this repository> (ghcr.io/evergreen-it-dev/folio here, a fork
-# publishes to its own). Every one-click kit in deploy/ pulls this image.
+# Builds the Orbia image for amd64 and arm64 and publishes it to
+# ghcr.io/<this repository> (ghcr.io/absir1949/orbia). Every one-click kit
+# in deploy/ pulls this image.
 #
 # Each platform builds on a native runner: arm64 under QEMU dies with SIGILL
 # in `npm ci` (#24).
@@ -14,9 +14,9 @@
 #   by hand         the same rules; "latest" only moves when you tick the box
 #
 # Verify an image (cosign v3):
-#   cosign verify ghcr.io/evergreen-it-dev/folio:<tag> \
+#   cosign verify ghcr.io/absir1949/orbia:<tag> \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-#     --certificate-identity-regexp '^https://github\.com/evergreen-it-dev/folio/\.github/workflows/publish-image\.yml@'
+#     --certificate-identity-regexp '^https://github\.com/absir1949/orbia/\.github/workflows/publish-image\.yml@'
 #
 # Docker Hub copy (optional): set the repository variable DOCKERHUB_IMAGE
 # (e.g. foliowiki/folio) and the secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN
@@ -26,7 +26,7 @@
 # signatures stored on Docker Hub). Without the variable this step is skipped.
 #
 # First time only: after the first push, open the package on GitHub
-# (Packages -> folio -> Package settings) and set its visibility to Public,
+# (Packages -> orbia -> Package settings) and set its visibility to Public,
 # otherwise nobody can pull it without a login.
 name: Publish image
 
@@ -94,7 +94,7 @@ jobs:
           images: ${{ env.IMAGE }}
           tags: ${{ env.TAG_RULES }}
           labels: |
-            org.opencontainers.image.title=Folio
+            org.opencontainers.image.title=Orbia
             org.opencontainers.image.description=Git-native collaborative wiki
             org.opencontainers.image.licenses=${{ github.event.repository.license.spdx_id }}
 

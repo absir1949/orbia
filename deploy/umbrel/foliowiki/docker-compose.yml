@@ -10,7 +10,7 @@ services:
       PROXY_AUTH_WHITELIST: "/mcp"
 
   server:
-    image: ghcr.io/absir1949/orbia:latest
+    image: ghcr.io/absir1949/orbia:latest@sha256:8904460a6fc8593b691ccb2a2925497401504615667595a1f8254832d2c4941a
     # No `user:`. The image starts as root and writes Git repositories under /app/data.
     init: true
     restart: on-failure

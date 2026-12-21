@@ -1,6 +1,6 @@
 {
   "name": "orbia",
-  "version": "0.4.9",
+  "version": "0.4.14",
   "description": "Personal and small-team AI knowledge workbench backed by Git: Daily Journal, Spaces, Desk, Discussions, Unified Agents, tables, whiteboards, and MCP.",
   "license": "SEE LICENSE IN LICENSE",
   "private": true,

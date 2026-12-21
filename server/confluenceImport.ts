@@ -35,7 +35,7 @@ import { gfm } from 'turndown-plugin-gfm';
 import { JSDOM, type DomDocument, type DomElement, type DomNode, type DomTableElement } from 'jsdom';
 import { ulid } from 'ulidx';
 import * as matterNS from 'gray-matter';
-import type { ConfluenceSource, ImportJob } from '../shared/contracts.js';
+import { confluenceTargetSpaceModeSchema, type ConfluenceSource, type ImportJob } from '../shared/contracts.js';
 import { translitSlug } from './translit.js';
 import {
   BG_TOKENS,
@@ -50,6 +50,7 @@ import {
   type BgToken,
   type TableAttrs,
 } from '../shared/markdownTable.js';
+import { wrapFlush } from '../shared/flushMarkers.js';
 import { resolveStatusColor, serializeStatus, statusClassNames, type StatusColor } from '../shared/status.js';
 import { AGENT_FOLDER } from './agentPath.js';
 import * as storage from './storage.js';
@@ -2078,6 +2079,12 @@ export function buildTurndownService(): TurndownService {
     replacement: (content) => (content.trim() && !content.includes('\n') ? `++${content}++` : content),
   });
 
+  // Turndown's own strong/emphasis rules only move plain spaces out of the
+  // pair; a line break at the edge (`<strong>text<br></strong>`) came out as
+  // `**text\n**`, which is not bold — the stars show on the page.
+  td.addRule('folio-strong', { filter: ['strong', 'b'], replacement: (content) => wrapFlush('**', content) });
+  td.addRule('folio-emphasis', { filter: ['em', 'i'], replacement: (content) => wrapFlush('_', content) });
+
   // Round 16: a table preprocessConfluenceDom already classified complex and
   // fully sanitized must ALWAYS come out as that already-clean HTML,
   // regardless of what turndown-plugin-gfm's own `tables` rule would have
@@ -2634,9 +2641,14 @@ export async function findTargetSpace(targetSpaceInput: string): Promise<string 
 export async function resolveOrCreateTargetSpace(targetSpaceInput: string, createdBy: string): Promise<ResolvedTargetSpace> {
   const found = await findTargetSpace(targetSpaceInput);
   if (found) return { slug: found, isNew: false };
-  const created = await storage.createSpace(targetSpaceInput, createdBy);
+  return { slug: await createTargetSpace(targetSpaceInput, createdBy), isNew: true };
+}
+
+/** A new space for an import, the creator its admin (same as POST /api/spaces with just a name). Returns its slug. */
+export async function createTargetSpace(name: string, createdBy: string): Promise<string> {
+  const created = await storage.createSpace(name, createdBy);
   await authStore.setMembership(created.slug, createdBy, 'admin');
-  return { slug: created.slug, isNew: true };
+  return created.slug;
 }
 
 // ---------------------------------------------------------------------------
@@ -2663,6 +2675,7 @@ export const confluenceImportBodySchema = z
     auth: z.object({ kind: z.enum(['pat', 'basic']), token: z.string().min(1), email: z.string().optional() }).optional(),
     save: z.boolean().optional(),
     targetSpace: z.string().optional(),
+    targetSpaceMode: confluenceTargetSpaceModeSchema.optional(),
     targetPath: z.string().default(''),
     includeChildren: z.boolean().default(true),
   })

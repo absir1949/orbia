@@ -39,7 +39,7 @@ export const pageMetaOutput = z.looseObject({
 const commentPersonOutput = z.looseObject({ name: z.string(), username: z.string().nullable().describe('Handle used in @mentions') }).nullable().describe('null when the account was deleted');
 
 const commentThreadOutput = z.looseObject({
-  id: z.string().describe('Thread id — pass it to reply_comment'),
+  id: z.string().describe('Thread id — pass it to reply_comment or resolve_comment'),
   status: z.string().describe('open or resolved'),
   quotedText: z.string().nullable().describe('The text of the page the thread is attached to; null for a board thread (see target)'),
   target: z.looseObject({ kind: z.string(), elementId: z.string().optional(), rowId: z.string().optional(), columnId: z.string().optional(), label: z.string().optional() }).optional().describe('Board and table threads: the element (kind board_element) or the cell (kind table_cell: rowId and columnId) the thread is about, and what it looked like'),
@@ -152,6 +152,11 @@ export const outputSchemas = {
         }),
       )
       .describe('Spaces the caller can see'),
+  },
+  delete_page: {
+    ok: z.boolean().describe('Always true on success'),
+    childrenCount: z.number().describe('Number of subpages moved to the trash along with the page (0 for a single page)'),
+    trashItemId: z.string().describe('Id of the trash record created for this deletion'),
   },
   list_tree: { tree: z.array(treeNodeOutput).describe('Top-level pages of the space; each carries its children') },
   read_page: {
@@ -384,6 +389,7 @@ export const outputSchemas = {
     instructions: z.string().describe('How to apply the rules to the page'),
   },
   add_comment: { thread: commentThreadOutput.describe('The new thread') },
+  resolve_comment: { thread: commentThreadOutput.describe('The updated thread') },
   reply_comment: {
     comment: z.looseObject({
       id: z.string().describe('Comment id'),
@@ -442,14 +448,14 @@ export const outputSchemas = {
   orbia_table_delete_column: { deleted: z.string().describe('Id of the deleted column') },
   orbia_table_save_view: {
     created: z.boolean().describe('True when a new view was added'),
-    view: z.looseObject({ id: z.string().describe('View id'), name: z.string() }).describe('The view after the call: filter, sort, columns (hidden, order), frozen, rowHeight'),
+    view: z.looseObject({ id: z.string().describe('View id'), name: z.string() }).describe('The view after the call: filter, sort, columns (hidden, order), frozen, rowHeight, and optional layout/groupBy'),
   },
   orbia_table_delete_view: { deleted: z.string().describe('Id of the deleted view') },
   form_write: {
     ...pageMetaOutput.shape,
     form: formOutput,
     etag: z.string().describe('Etag of the form now — pass it to the next update_form'),
-    tableId: z.string().describe('Page id of the paired table (its rows are the answers)'),
+    tableId: z.string().nullable().describe('Page id of the paired table (its rows are the answers); null when the caller cannot read that table'),
     columnsAdded: z.array(z.string()).describe('Ids of the columns this call added to the paired table'),
   },
   convert_canvas_to_board: {

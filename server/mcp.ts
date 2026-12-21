@@ -40,7 +40,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { GetPromptRequestSchema, ListPromptsRequestSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { ApiTokenScope, PageMeta, SpaceRole, TableColumn, TableRow, User } from '../shared/contracts.js';
-import { tableColumnSchema, tableColumnTypeSchema, tableFilterRuleSchema, tableOptionSchema } from '../shared/contracts.js';
+import { tableColumnSchema, tableColumnTypeSchema, tableFilterRuleSchema, tableOptionSchema, uiLanguageSchema } from '../shared/contracts.js';
 import * as storage from './storage.js';
 import { resolveTextLanguage } from './serverText.js';
 import type { PageIndexEntry } from './storage.js';
@@ -56,12 +56,12 @@ import { canvasOutline } from '../shared/canvas/index.js';
 import { SEARCH_GRAMMAR_NOTE, searchPages, searchPublicSpace } from './search.js';
 import { getPublicSpace, isPublicPage, publicReadablePageIds } from './publicSites.js';
 import * as session from './auth/session.js';
+import * as authStore from './auth/store.js';
 import { recordAudit } from './audit.js';
 import { isAgentPath } from './agentPath.js';
 import * as proposals from './proposals.js';
 import { appendJournalEntry, readJournalsRange } from './journal/service.js';
 import { promotePageToSpace } from './spacePromote.js';
-import * as authStore from './auth/store.js';
 import { guardReviewMode } from './mcpReviewGuard.js';
 import { findSkill, listTeamSkills, readSkillText, skillPromptName } from './mcpSkills.js';
 import { checkPageAgainstRules } from './writingRules.js';
@@ -74,8 +74,8 @@ import { outputSchemas } from './mcpOutputSchemas.js';
 import { queryBaseForAgent, AGENT_BASE_MAX_ROWS } from './bases/agent.js';
 import { baseAsMarkdown } from './bases/compact.js';
 import { applyBoardOps, boardOpSchema, type BoardOp } from './boardOps.js';
-import { HttpError } from './errors.js';
-import { assertDemoAgentRootIntact } from './demo.js';
+import { badRequest, HttpError } from './errors.js';
+import { assertDemoAgentRootIntact, assertNotDemo } from './demo.js';
 import { normalizeRenameTags, renameTag } from './tags.js';
 import { assertNoReservedKey, mergePropertyPatch, PropertiesConflictError, propertiesStoreOf, readPageProperties, savePageProperties } from './properties.js';
 import { listPropertySamples, readSpacePropertyTypes } from './propertyTypes.js';
@@ -85,6 +85,7 @@ import { BASE_MAX_BYTES } from '../shared/bases/types.js';
 import { createFormFromDefinition, FormConflictError, readFormDefinition, updateFormDefinition, type FormFieldInput } from './forms/service.js';
 import { convertCanvasPage } from './canvasToBoard.js';
 import { recordPageChange, snapshotPageChange } from './pageChanges.js';
+import { renamePageTitle } from './pageRename.js';
 import { liveCopyContent, resolveCopyScope } from './copyScope.js';
 import { clearTemplateDescription, setTemplateDescription } from './templateMeta.js';
 import { artifactCapabilitySchema, artifactOriginSchema, artifactPublishBodySchema, artifactTypeSchema } from '../shared/contracts.js';
@@ -141,6 +142,9 @@ export const MCP_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
   'create_page',
   'update_page',
   'move_page',
+  'delete_page',
+  'rename_page',
+  'create_space',
   'create_page_from_template',
   'save_page_as_template',
   'create_template',
@@ -161,10 +165,10 @@ export const MCP_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
   'convert_canvas_to_board',
   'publish_artifact',
   'append_journal',
-  'create_space',
   'promote_page_to_space',
   'add_comment',
   'reply_comment',
+  'resolve_comment',
 ]);
 
 /**
@@ -704,7 +708,7 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string 
       }
       if (entry.kind === 'form') {
         // A form's definition (settings and fields, each field a column of the paired table) and the etag update_form takes.
-        const { form, etag } = await readFormDefinition(entry);
+        const { form, etag } = await readFormDefinition(entry, actor.user);
         return structuredResult({ ...storage.toPageMeta(entry), form, etag, note: 'this page is a form: change it with update_form; its answers are rows of the paired table (form.table.id) — read them with orbia_table_query' });
       }
       if (entry.kind === 'table') {
@@ -1227,6 +1231,113 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string 
       } catch (moveErr) {
         if (moveErr instanceof HttpError) return errorResult(moveErr.message);
         throw moveErr;
+      }
+    },
+  );
+
+  server.registerTool(
+    'delete_page',
+    {
+      outputSchema: outputSchemas.delete_page,
+      annotations: WRITE_DELETES,
+      title: 'Delete a page',
+      description:
+        'Moves a page to the trash. A page with subpages requires includeChildren: true. Refused for the space root, when any page of the subtree is not editable by the caller, and in a space set to review mode. Ask the user first. Requires a write-scoped token and an editor role on the page and its subpages.',
+      inputSchema: {
+        id: z.string().describe('Id of the page to delete'),
+        includeChildren: z
+          .boolean()
+          .optional()
+          .describe('Required and must be true when the page has subpages; moves the page and its whole subtree to the trash as one item'),
+      },
+    },
+    async ({ id, includeChildren }) => {
+      if (!hasWriteScope) return errorResult('this action requires a token with write scope');
+      if (publicSpaceOf(actor) !== undefined) return errorResult(NOT_ON_PUBLIC_SITE);
+      const { entry, error } = await checkPageRole(actor, id, 'editor');
+      if (error || !entry) return errorResult(error ?? 'page not found');
+      try {
+        if (entry.isIndex && entry.dirPath === '') return errorResult('cannot delete the space root');
+        assertDemoAgentRootIntact(actor.user, entry.relPath, 'Deleting the .agent folder');
+        let before = snapshotPageChange(entry);
+        let childrenCount = 0;
+        gitSync.recordEditor(entry.space, { name: actor.user.name, email: actor.user.email });
+        const trashItemId = await storage.deletePage(id, actor.user.id, async (fresh) => {
+          assertDemoAgentRootIntact(actor.user, fresh.relPath, 'Deleting the .agent folder');
+          await session.requireMayDelete(actor.user, fresh);
+          before = snapshotPageChange(fresh);
+          childrenCount = await storage.countPageChildren(fresh);
+          if (childrenCount > 0 && !includeChildren) {
+            throw badRequest(`this page has ${childrenCount} subpage${childrenCount === 1 ? '' : 's'}; pass includeChildren: true to delete it with its subpages`);
+          }
+        });
+        gitSync.noteActivity(entry.space);
+        await recordPageChange(actor.user.id, 'page.delete', id, entry.space, before, { ...before, trashItemId });
+        recordAudit(actor.user.id, 'page.deleted', id, { source: 'mcp', tool: 'delete_page', childrenCount });
+        return structuredResult({ ok: true, childrenCount, trashItemId });
+      } catch (err) {
+        if (err instanceof HttpError) return errorResult(err.message);
+        throw err;
+      }
+    },
+  );
+
+  server.registerTool(
+    'rename_page',
+    {
+      outputSchema: outputSchemas.page,
+      annotations: WRITE_OVERWRITES,
+      title: 'Rename a page',
+      description:
+        'Renames a page by changing either its title or its slug (file name), never both at once. Changing a document title also updates an auto-derived slug; changing a slug rewrites incoming links in one Git commit. Refused for the space root and in a space set to review mode. Requires a write-scoped token and an editor role on the page.',
+      inputSchema: {
+        id: z.string().describe('Id of the page to rename'),
+        title: z.string().optional().describe('New page title (trimmed, non-empty). Pass either title or slug, not both'),
+        slug: z.string().optional().describe('New slug or file name without extension. Rewrites incoming links in one Git commit. Pass either title or slug, not both'),
+      },
+    },
+    async ({ id, title, slug }) => {
+      if (!hasWriteScope) return errorResult('this action requires a token with write scope');
+      if (publicSpaceOf(actor) !== undefined) return errorResult(NOT_ON_PUBLIC_SITE);
+      if ((title !== undefined) === (slug !== undefined)) return errorResult('pass exactly one of title or slug');
+      const { entry, error } = await checkPageRole(actor, id, 'editor');
+      if (error || !entry) return errorResult(error ?? 'page not found');
+      try {
+        assertDemoAgentRootIntact(actor.user, entry.relPath, 'Renaming the .agent folder');
+        const before = snapshotPageChange(entry);
+        const author = { name: actor.user.name, email: actor.user.email };
+        if (title !== undefined) {
+          const cleanTitle = title.replace(/[\r\n]+/g, ' ').trim();
+          if (!cleanTitle) return errorResult('title must not be empty');
+          if (entry.isIndex && entry.dirPath === '') return errorResult('cannot rename the space root');
+          gitSync.recordEditor(entry.space, author);
+          const result = await renamePageTitle(entry, cleanTitle, actor.user, { refuseSpaceRoot: true, followFileName: true });
+          gitSync.noteActivity(entry.space);
+          const after = snapshotPageChange(await storage.requireEntry(id));
+          if (storage.isFreeNameKind(entry.kind)) {
+            if (before.path !== after.path) {
+              await recordPageChange(actor.user.id, 'page.slug', id, entry.space, before, after);
+              recordAudit(actor.user.id, 'page.slug_changed', id, { source: 'mcp', tool: 'rename_page' });
+            }
+          } else if (before.title !== after.title) {
+            await recordPageChange(actor.user.id, 'page.rename', id, entry.space, before, after);
+            recordAudit(actor.user.id, 'page.renamed', id, { source: 'mcp', tool: 'rename_page' });
+          }
+          return structuredResult(result);
+        }
+        if (!slug!.trim()) return errorResult('slug must not be empty');
+        if (entry.isIndex && entry.dirPath === '') return errorResult('cannot change the slug of the space root');
+        gitSync.recordEditor(entry.space, author);
+        const result = await collab.renamePageSlug(id, slug!, author);
+        const after = snapshotPageChange(await storage.requireEntry(id));
+        if (before.path !== after.path) {
+          await recordPageChange(actor.user.id, 'page.slug', id, entry.space, before, after);
+          recordAudit(actor.user.id, 'page.slug_changed', id, { source: 'mcp', tool: 'rename_page' });
+        }
+        return structuredResult(result);
+      } catch (err) {
+        if (err instanceof HttpError) return errorResult(err.message);
+        throw err;
       }
     },
   );
@@ -1862,7 +1973,7 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string 
       outputSchema: outputSchemas.orbia_table_save_view,
       annotations: { ...WRITE_OVERWRITES, idempotentHint: false }, // without viewId every call adds a view
       title: 'Create or change a data table view',
-      description: `Creates a view (a tab of a data table: its own filter, sort, hidden columns and column order) or changes one, like the view tabs in the web app. Without \`viewId\` a new view is added (\`name\` required); with it only the fields you give change. \`filter\` and \`sort\` use the same shapes as orbia_table_query. ${CALL_SCHEMA_FIRST_NOTE} Requires a write-scoped token.`,
+      description: `Creates a view (a tab of a data table: its own filter, sort, hidden columns, column order, and optional kanban layout) or changes one, like the view tabs in the web app. Without \`viewId\` a new view is added (\`name\` required); with it only the fields you give change. \`filter\` and \`sort\` use the same shapes as orbia_table_query. Set \`layout: "kanban"\` together with \`groupBy\` (a status or single select column id) for a Kanban view, or \`layout: "table"\` to switch back to the default grid. ${CALL_SCHEMA_FIRST_NOTE} Requires a write-scoped token.`,
       inputSchema: {
         id: z.string().describe('Table page id'),
         viewId: z.string().optional().describe('View to change (from orbia_table_schema); omit to create a view'),
@@ -1873,9 +1984,11 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string 
         columnOrder: z.array(z.string()).optional().describe('Column ids in the order the view shows them'),
         frozen: z.number().int().min(0).max(4).optional().describe('Columns frozen at the left (0-4)'),
         rowHeight: z.enum(['short', 'medium', 'tall']).optional().describe('Row height'),
+        layout: z.enum(['table', 'kanban']).optional().describe('View layout: "table" (default grid) or "kanban" (cards grouped by a status or single select column)'),
+        groupBy: z.string().optional().describe('Column id to group cards by when layout is "kanban" (must be a status or single select column)'),
       },
     },
-    async ({ id, viewId, name, filter, sort, hiddenColumns, columnOrder, frozen, rowHeight }) => {
+    async ({ id, viewId, name, filter, sort, hiddenColumns, columnOrder, frozen, rowHeight, layout, groupBy }) => {
       if (!hasWriteScope) return errorResult('this action requires a token with write scope');
       if (viewId === undefined && !name) return errorResult('name is required to create a view');
       const { entry, error } = await checkTableRole(actor, id, 'editor');
@@ -1886,6 +1999,7 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string 
         ...(sort?.map((r) => r.column) ?? []),
         ...(hiddenColumns ?? []),
         ...(columnOrder ?? []),
+        ...(groupBy ? [groupBy] : []),
       ]);
       if (unknown.length) return errorResult(`the table has no column ${unknown.join(', ')} (its columns: ${snapshot.columns.map((c) => c.id).join(', ')})`);
       const current = viewId !== undefined ? snapshot.views.find((v) => v.id === viewId) : undefined;
@@ -1903,10 +2017,12 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string 
             filter: filter ?? { op: 'and', rules: [] },
             frozen: frozen ?? 0,
             rowHeight: rowHeight ?? 'short',
+            ...(layout !== undefined ? { layout } : {}),
+            ...(groupBy !== undefined ? { groupBy } : {}),
           });
         } else {
-          const patch = Object.fromEntries(Object.entries({ name, columns, sort, filter, frozen, rowHeight }).filter(([, v]) => v !== undefined));
-          if (Object.keys(patch).length === 0) return errorResult('nothing to change: give at least one of name, filter, sort, hiddenColumns, columnOrder, frozen, rowHeight');
+          const patch = Object.fromEntries(Object.entries({ name, columns, sort, filter, frozen, rowHeight, layout, groupBy }).filter(([, v]) => v !== undefined));
+          if (Object.keys(patch).length === 0) return errorResult('nothing to change: give at least one of name, filter, sort, hiddenColumns, columnOrder, frozen, rowHeight, layout, groupBy');
           view = await tableService.updateView(id, viewId, patch);
         }
         gitSync.noteActivity(entry.space);
@@ -1996,8 +2112,8 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string 
       gitSync.noteActivity(space);
       await recordPageChange(actor.user.id, 'page.create', result.meta.id, space, undefined, snapshotPageChange(await storage.requireEntry(result.meta.id)));
       recordAudit(actor.user.id, 'page.created', result.meta.id, { source: 'mcp', tool: 'create_form', kind: 'form', table: result.tableId });
-      const { form } = await readFormDefinition(await storage.requireEntry(result.meta.id));
-      return structuredResult({ ...result.meta, form, etag: result.etag, tableId: result.tableId, columnsAdded: result.columnsAdded });
+      const { form } = await readFormDefinition(await storage.requireEntry(result.meta.id), actor.user);
+      return structuredResult({ ...result.meta, form, etag: result.etag, tableId: form.table.id === null ? null : result.tableId, columnsAdded: result.columnsAdded });
     },
   );
 
@@ -2045,8 +2161,8 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string 
       }
       gitSync.noteActivity(entry.space);
       recordAudit(actor.user.id, 'page.updated', id, { source: 'mcp', tool: 'update_form', columnsAdded: result.columnsAdded.length });
-      const { form } = await readFormDefinition(await storage.requireEntry(id));
-      return structuredResult({ ...result.meta, form, etag: result.etag, tableId: result.tableId, columnsAdded: result.columnsAdded });
+      const { form } = await readFormDefinition(await storage.requireEntry(id), actor.user);
+      return structuredResult({ ...result.meta, form, etag: result.etag, tableId: form.table.id === null ? null : result.tableId, columnsAdded: result.columnsAdded });
     },
   );
 
@@ -2274,11 +2390,13 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string 
       annotations: { ...WRITE_OVERWRITES, idempotentHint: false }, // a new artifact each time without an id
       title: 'Publish an interactive artifact',
       description: [
-        'Publishes an interactive page (kind "artifact") into Folio: a Claude artifact, a Cursor canvas or any self-contained HTML page. It is shown in a sandboxed iframe and is in the tree, search, trash and Git like any page. Without `id` it creates a new artifact under `parentPath` of `space`; with `id` it replaces that artifact\'s content (id, path, properties and title/icon are kept unless sent).',
-        'How to send it: ONE self-contained HTML document in `html` (the entry page). It must run with no build step and no server: inline your CSS, JS and DATA (no fetch of your own APIs — the frame\'s CSP blocks other hosts). Scripts, styles and fonts may load only from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com, cdn.tailwindcss.com, code.jquery.com, esm.sh (and Google Fonts).',
+        'Publishes an interactive page (kind "artifact") into Orbia: a Claude artifact, a Cursor canvas or any self-contained HTML page. It is shown in a sandboxed iframe and is in the tree, search, trash and Git like any page. Without `id` it creates a new artifact under `parentPath` of `space`; with `id` it replaces that artifact\'s content (id, path, properties and title/icon are kept unless sent).',
+        'How to send it: ONE self-contained HTML document in `html` (the entry page). It must run with no build step and no server: inline your CSS, JS and any static data (no fetch of your own APIs — the frame\'s CSP blocks other hosts). Scripts, styles and fonts may load only from cdnjs.cloudflare.com, cdn.jsdelivr.net, unpkg.com, cdn.tailwindcss.com, code.jquery.com, esm.sh (and Google Fonts).',
         'A React artifact or a Cursor canvas (.canvas.tsx): build a standalone page that loads React from the CDN — e.g. <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"> + react-dom + @babel/standalone with <script type="text/babel"> holding the component, or <script type="module"> importing from https://esm.sh/react@18 — map imports of libraries (recharts, lucide-react, d3, three…) to CDN/esm.sh URLs, replace cursor/canvas or shadcn components with plain HTML/CSS, and mount the component. Put the original JSX/TSX in `sourceCode` (kept as the source file; type react or canvas-tsx).',
+        'Any standalone HTML may call await window.folio.ask(message) on a button click (up to 900 characters, no capability needed). The reader confirms the exact message for a new Orbia assistant chat. Offer a copy fallback. This does not return the model response.',
+        'For live Orbia data declare capabilities: ["folio"]. Inside Orbia signed-in readers approve each source. Await window.folio.page(docId) → {title,markdown}, .table(tableId) → {columns,rows} (row.values[columnId]), .comments(pageId) → {threads}. Call again to refresh. On explicit user action only: .setCell(tableId,rowId,columnId,value), .append(docId,text), .commentCell(tableId,rowId,columnId,text), .reply(pageId,threadId,text). Writes require confirmation. Handle rejection and public links without embedding private data.',
         'State: window.storage (the Claude artifact API: get/set/delete/list, async, string values, `shared` = seen by every reader) and localStorage both work and persist per reader; window.claude.complete does not (it rejects). Declare `capabilities` (claude, network, connectors) if the page needs more than storage — Orbia shows a "works partially" note.',
-        'Also accepted instead of html: `text` with type svg / markdown / mermaid (Orbia wraps it into a page), `files` (extra files next to the entry, utf8 or base64, referenced by relative path), `url` (a direct https link to an .html/.zip/.svg/.md file; claude.ai and Cursor share links are refused — send the HTML instead), `embedCode` (a Claude "Get embed code" <iframe>). Set `sourceUrl` to the original link (e.g. the claude.ai share URL) and `origin` (claude / cursor / other) when you know them. `properties` become page properties. Requires an editor role and a write-scoped token.',
+        'Also accepted instead of html: `text` with type svg / markdown / mermaid (Orbia wraps it into a page), `files` (extra files next to the entry, utf8 or base64, referenced by relative path), `url` (a direct https link to an .html/.zip/.svg/.md file; claude.ai and Cursor share links are refused — send the HTML instead), `embedCode` (a Claude "Get embed code" <iframe>). Set `sourceUrl` to the original link (e.g. the claude.ai share URL) and `origin` (claude / cursor / codex / gemini / google-one / other) when you know them. `properties` become page properties. Requires an editor role and a write-scoped token.',
       ].join('\n\n'),
       inputSchema: {
         space: z.string().describe('Space slug'),
@@ -2298,9 +2416,9 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string 
         sourceFileName: z.string().optional().describe('File name for sourceCode (default source.jsx, or source.canvas.tsx for type canvas-tsx)'),
         url: z.string().optional().describe('Import from a direct https link to an .html / .zip / .svg / .md file instead of html'),
         embedCode: z.string().optional().describe('A Claude embed code (<iframe src=...>) — creates an embed artifact'),
-        origin: artifactOriginSchema.optional().describe('Where it came from: claude, cursor, url, upload or other'),
+        origin: artifactOriginSchema.optional().describe('Where it came from: claude, cursor, codex, gemini, google-one, url, upload or other'),
         sourceUrl: z.string().optional().describe('Link to the original (e.g. the claude.ai share URL) — stored, never fetched'),
-        capabilities: z.array(artifactCapabilitySchema).optional().describe('What the page needs from its host besides storage: claude, network, connectors'),
+        capabilities: z.array(artifactCapabilitySchema).optional().describe('What the page needs from its host besides storage: folio for live data, or unsupported claude, network, connectors'),
         properties: z.record(z.string(), z.unknown()).optional().describe('Page properties (status, owner, tags, …)'),
       },
     },
@@ -2461,6 +2579,38 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string 
     },
   );
 
+  server.registerTool(
+    'resolve_comment',
+    {
+      outputSchema: outputSchemas.resolve_comment,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      title: 'Resolve or reopen a comment thread',
+      description:
+        'Marks an inline comment thread as resolved or reopens it (a thread id from list_comments). Requires a write-scoped token and either the thread starter or an editor of the page. Not available on a public site. Returns the updated thread.',
+      inputSchema: {
+        threadId: z.string().describe('Comment thread id, from list_comments'),
+        status: z.enum(['resolved', 'open']).describe('New status for the thread: "resolved" or "open"'),
+      },
+    },
+    async ({ threadId, status }) => {
+      if (!hasWriteScope) return errorResult('this action requires a token with write scope');
+      if (publicSpaceOf(actor) !== undefined) return errorResult(NOT_ON_PUBLIC_SITE);
+      const thread = await commentStore.getThread(threadId);
+      if (!thread) return errorResult('comment thread not found');
+      const { entry, error } = await checkPageRole(actor, thread.pageId, 'viewer');
+      if (error || !entry) return errorResult('comment thread not found');
+      const rights = await commentStore.commentRights(actor.user, entry);
+      if (!rights.canComment) return errorResult('commenting requires a signed-in account that can read the page');
+      if (thread.createdBy?.id !== actor.user.id && !rights.canModerate) {
+        return errorResult('only the thread starter or an editor of the page can resolve or reopen it');
+      }
+      const updated = await commentStore.setThreadStatus(threadId, status, actor.user.id);
+      if (!updated) return errorResult('comment thread not found');
+      recordAudit(actor.user.id, 'comment.thread_status', entry.id, { source: 'mcp', tool: 'resolve_comment', threadId, status });
+      return structuredResult({ thread: agentThread(updated) });
+    },
+  );
+
   // Team skills (wave "skills"): pages tagged `skill`, listed and read fresh on every call (server/mcpSkills.ts).
   server.registerTool(
     'list_skills',
@@ -2536,7 +2686,7 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string 
       annotations: WRITE_ADDITIVE,
       title: 'Append to a daily journal',
       description:
-        'Appends Markdown text to a daily journal page (`journals/YYYY-MM-DD.md`) in the given space, creating the page first (using `_templates/journal.md` if present) when it does not exist. Defaults to today when `date` is omitted. Optionally places the entry under an `## <heading>` section. Requires a write-scoped token and an editor role in the space.',
+        'Appends Markdown text to a daily journal page (`journals/YYYY-MM-DD.md`) in the given space, creating the page first (using `_templates/journal.md` or `_templates/daily.md` if present) when it does not exist. Defaults to today when `date` is omitted. Optionally places the entry under an `## <heading>` section. Requires a write-scoped token and an editor role in the space.',
       inputSchema: {
         space: z.string().describe('Space slug'),
         text: z.string().trim().min(1).max(100_000).describe('Markdown content to append'),
@@ -2571,17 +2721,21 @@ export function buildFolioMcpServer(actor: McpActor, options: { origin?: string 
       annotations: WRITE_ADDITIVE,
       title: 'Create a new space',
       description:
-        'Creates a new empty Vault-backed space (`data/vault/<slug>/`) with the caller as its administrator. Requires a write-scoped token. Not available on a public site.',
+        'Creates a new empty Vault-backed space (`data/vault/<slug>/`) with starter templates in the caller\'s language and the caller as its administrator. Requires a write-scoped token. Not available in public demo mode, on a public site, or in a space-confined assistant run.',
       inputSchema: {
         name: z.string().trim().min(1).max(120).describe('Display name of the new space'),
       },
     },
     async ({ name }) => {
-      if (publicSpaceOf(actor) !== undefined) return errorResult(NOT_ON_PUBLIC_SITE);
       if (!hasWriteScope) return errorResult('this action requires a token with write scope');
+      if (publicSpaceOf(actor) !== undefined) return errorResult(NOT_ON_PUBLIC_SITE);
+      if (actor.confineSpace !== undefined) return errorResult('creating a space is not available in a space-confined run');
+      if (actor.user.disabled || session.isSystemUser(actor.user)) return errorResult('account cannot create a space');
       try {
+        assertNotDemo('Creating a space');
         const created = await storage.createSpace(name, actor.user.id, {
           starterTemplates: true,
+          language: uiLanguageSchema.parse(resolveTextLanguage(actor.user.lang)),
           vaultBacked: true,
         });
         await authStore.setMembership(created.slug, actor.user.id, 'admin');

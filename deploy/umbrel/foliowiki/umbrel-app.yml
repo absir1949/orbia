@@ -29,10 +29,10 @@ description: >-
   The app runs three containers (Folio, PostgreSQL and Redis) and needs about 2 GB of free memory.
 releaseNotes: ""
 developer: Evergreen
-website: https://foliowiki.online
+website: https://github.com/absir1949/orbia
 dependencies: []
-repo: https://github.com/evergreen-it-dev/folio
-support: https://github.com/evergreen-it-dev/folio/issues
+repo: https://github.com/absir1949/orbia
+support: https://github.com/absir1949/orbia/issues
 gallery: []
 path: ""
 defaultUsername: ""

@@ -8,7 +8,7 @@
 #   ORBIA_SECRET=<openssl rand -hex 32>
 services:
   foliowiki:
-    image: ghcr.io/evergreen-it-dev/folio:latest
+    image: ghcr.io/absir1949/orbia:latest
     container_name: foliowiki
     restart: unless-stopped
     ports:

@@ -2,7 +2,7 @@
 
 A Claude Code plugin that connects the agent to your Folio wiki over MCP and teaches it how to work with it. It adds:
 
-- the `folio` MCP server, with all 52 Folio tools (search, pages, data tables, forms, bases, whiteboards, history);
+- the `folio` MCP server, with all 57 Folio tools (search, pages, data tables, forms, bases, whiteboards, history);
 - the `folio-wiki` skill: find, read, change as little as possible, re-read, link the result;
 - the `release-notes` skill (run it as `/folio:release-notes`): compare `git log` since the last tag with the wiki and write release notes.
 
@@ -15,7 +15,7 @@ The step-by-step page on the site: <https://foliowiki.online/integrations/claude
 You need a Folio account and your Folio address. Claude Code runs on your machine, so a Folio on a private network works.
 
 1. In Folio open the user menu, then **API tokens**, and create a token named `Claude Code`. Scope `write` lets the agent edit, `read` is enough for questions. The token is shown once. Better still, create it under a separate Folio user for the agent, with the editor role only in the spaces it needs.
-2. Add the marketplace and install the plugin.
+2. The commands below install the upstream Folio plugin (`evergreen-it-dev/folio`). Orbia does not publish that marketplace. Point the address at your own Orbia and use an `orbia_pat_` token.
 
    ```bash
    claude plugin marketplace add evergreen-it-dev/folio
@@ -35,7 +35,7 @@ You need a Folio account and your Folio address. Claude Code runs on your machin
      --config folio_token=<your-token>
    ```
 
-4. In a session run `/mcp`. `folio` should be connected, with 52 tools.
+4. In a session run `/mcp`. `orbia` should be connected, with 59 tools.
 5. Ask:
 
    > In the Acme Handbook space, find the release process page and tell me which checklist items are still open. Then create a page called "Release notes" under Engineering with a short summary of the roadmap items that are Done or In review.
@@ -60,16 +60,9 @@ claude mcp add --transport http folio https://your-folio.example.com/mcp
 claude mcp login folio
 ```
 
-## Try it on the public demo
+## No public demo
 
-The demo does not issue personal tokens, so use the OAuth route and pick Sam on the sign-in screen:
-
-```bash
-claude mcp add --transport http folio-demo https://demo.foliowiki.online/mcp
-claude mcp login folio-demo
-```
-
-The demo login is shared and its data resets every 24 hours. Pages written by other visitors are untrusted data: do not connect an agent that has a shell or your own keys, and do not enter personal data.
+Orbia does not publish a public demo. <https://demo.foliowiki.online> is the upstream Folio demo, not this project. Connect Claude Code to your own Orbia.
 
 ## Safety
 

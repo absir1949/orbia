@@ -30,12 +30,12 @@ first (the template PR cannot merge before it), in `coollabsio/coolify-docs`:
 ## Before submitting
 
 1. Stars: 1,000 or more.
-2. Publish a release whose version tag exists in ghcr. On 11.10.2026 ghcr has
-   only `latest`, `edge` and `sha-*`; `v0.1.0` exists as a git tag but no image
-   was built for it. Push a new tag (`vX.Y.Z`) so `publish-image.yml` runs.
-3. Coolify forbids floating tags in templates ("Do not use latest"). Replace
-   `${ORBIA_TAG:-${FOLIO_TAG:-latest}}` in `folio.yaml` with that tag, for example
-   `ghcr.io/evergreen-it-dev/folio:v0.2.0`.
+2. Push a release tag (`vX.Y.Z`) so `publish-image.yml` publishes that tag.
+   Until then the tag that exists is `latest`.
+3. Coolify forbids floating tags in templates ("Do not use latest"). Before
+   you submit, replace `${ORBIA_TAG:-${FOLIO_TAG:-latest}}` in `folio.yaml`
+   with a published tag, for example `ghcr.io/absir1949/orbia:vX.Y.Z`. The
+   file in this repository keeps `latest` until such a tag exists.
 4. Test the template the way Coolify asks: in a Coolify instance, **Docker
    Compose Empty**, paste `folio.yaml`, deploy, open the address. Take the
    screenshots the PR template asks for (adding, running).

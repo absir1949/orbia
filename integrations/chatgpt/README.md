@@ -34,9 +34,9 @@ Auth: OAuth.
 4. Accept the risk warning, then create the server as a plugin and install it. ChatGPT sends you to Folio's sign-in and consent screen. Choose read to start, or read and write if you want it to edit.
 5. In a chat, mention the plugin with `@` and ask: *Find our onboarding checklist and tell me what is left for week one. Give me the link.* For a write, ChatGPT asks you to confirm before it runs.
 
-## Try it on the public demo
+## No public demo
 
-Add `https://demo.foliowiki.online/mcp` the same way, sign in as Sam, and ask about the Release process page. The demo login is shared and its data resets every 24 hours. Do not enter personal data.
+Orbia does not publish a public demo. <https://demo.foliowiki.online> is the upstream Folio demo, not this project. Add your own Orbia address the same way.
 
 ## Limits
 

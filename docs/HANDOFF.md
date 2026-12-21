@@ -4,7 +4,7 @@ The current state of Folio, for whoever picks the work up next — a person or
 an agent. It describes what exists now. It is rewritten with every public
 update rather than appended to, so there is no history to dig through.
 
-Version: **0.4.8**.
+Version: **0.4.14**.
 
 ## What Folio is
 
@@ -12,6 +12,8 @@ A team wiki whose content lives in Git. People write in the browser, together
 and in real time; AI agents read and write the same pages through MCP; a space
 can be published as a read-only website. One server process, PostgreSQL, Redis,
 and a directory of Git repositories.
+
+The Codex plugin bundles folio-wiki and folio-artifacts. Edit the canonical skills under skills/ and sync plugin copies before publishing.
 
 ## How it is put together
 
@@ -40,7 +42,7 @@ endpoints. A restart resets them, and a second process would count on its own.
 |---|---|---|
 | Document | `*.md` | Title is the first `#` heading. Front matter holds Folio's own keys (`id`, `order`, `status`, `icon`, `cover`); keys written by other tools are kept as they are. A space bound to a folder of a repository writes no `id` at all (see "Spaces inside a product repository") |
 | Whiteboard | `*.excalidraw.svg` | An SVG with the editable scene embedded |
-| Data table | `*.table.md` | Schema and views in front matter, rows as a GFM table |
+| Data table | `*.table.md` | Schema and views in front matter (table or optional `kanban` layout grouped by a `status` or single `select` column, omitted when unused), rows as a GFM table |
 | Form | `*.form.md` | Paired one to one with a data table |
 | PDF | `*.pdf` | View only. Never written to by Folio |
 | Office | `*.docx`, `*.xlsx`, `*.pptx` | View only, rendered in the browser |
@@ -158,6 +160,28 @@ Claude artifact, a Cursor canvas, any self-contained HTML. Code: `server/artifac
 - A new empty space gets three starter templates written from the server i18n
   bundles in the creator's language; a space cloned from Git gets none.
 
+### Journal (daily notes)
+
+Orbia keeps its own journal. It is always on. There is no per-space switch, no
+`journal_folder` column and no migration 072.
+
+- Pages live at `journals/YYYY-MM-DD.md` (`server/journal/`, `shared/journal.ts`).
+  A new day uses `_templates/journal.md` or `_templates/daily.md` when one of
+  those files exists.
+- The route `/s/:space/journal` does not store the journal in the route's space.
+  The page uses the `home` space when the caller can see it, otherwise the first
+  accessible space, otherwise the route space. Cmd/Ctrl+J opens it. Today is the
+  browser's local date (`localJournalDate`); the open editor stays put across
+  midnight until the date actually changes.
+- REST (`server/journal/routes.ts`): `GET /api/spaces/:space/journals?before=&limit=`
+  (viewer), `POST /api/spaces/:space/journals/ensure` with `{date, initialText?}`
+  (editor), `POST /api/spaces/:space/journals/append` with `{date?, text, heading?}`
+  (editor).
+- MCP: `read_journals` (read) and `append_journal` (write). `append_journal`
+  uses the server's date when `date` is omitted. The assistant is told the
+  user's local date and should pass it as `date`. `append_journal` is refused
+  in a review space. There is no `journal_day` tool.
+
 ### Side-by-side comparison view
 
 - `/compare?items=<id>,<id>@<sha>,…` (`web/src/app/compare/`): up to five
@@ -208,19 +232,82 @@ document when the room is open, so it appears in every open tab at once.
   pure deletes are invisible in state vectors, so a fresh sync step 1 after them
   confirms them. Unconfirmed edits turn the header badge into "Not saved" and
   `beforeunload` asks before the tab closes.
-- *Server.* A failed write of the page file keeps the room's state in
-  `ydoc_state`, is retried with backoff while the room is open, and the next
-  open resumes the newer snapshot instead of the older file.
-  `ydoc_state.file_body_sha256` records the hash of the body the room last
-  wrote; a file that still hashes to it has not changed, so a differing
-  snapshot is newer and wins (a NULL hash keeps the old rule: the file wins).
-  Files are written atomically (temporary file, then rename); the temporary
-  files are excluded from every `git add -A` and orphans are removed by a scan.
-  A live room never holds `\r`: CRLF and CR become LF wherever text enters a
-  `Y.Text`. Before the server replaces all of a live room's text (a file changed
-  while closed, a REST or MCP body write, "Take the version from Git") the old
-  text goes to `page_text_backups` (migration 035, no foreign key on purpose, so
-  a backup outlives its page; pruned by age at boot and daily).
+- *Server.* A room saves a document or a data table in three steps
+  (`persistInOrder` in `collab.ts`): the snapshot with the hash of the file it
+  is about to write (`ydoc_state.pending_file_sha256`, migration 074), the file,
+  then the marker (`file_body_sha256` takes the pending hash). On open, a file
+  whose hash equals the marker or the pending hash is the room's own write, so a
+  differing snapshot is newer and wins; any other file is an outside edit and
+  wins (a document by a whole-body replace with a backup, a table reconciled by
+  key; with neither hash, the file wins). The hash of a document excludes its
+  frontmatter; the hash of a table is that of `serializeTableFile` after a
+  parse, so order, icon and properties written outside the room do not count,
+  and a table whose canonical form does not parse back gets no hash. A failed
+  snapshot step writes no file and the save is retried with backoff (up to 8
+  times, then on the next edit or the close) while the room is open; only the
+  final save of a closing room and the shutdown flush write the file anyway.
+  A final save that could not store its snapshot, or could not even look the
+  page up (the database is down), keeps the room state in memory (`unstoredStates`)
+  together with the hashes of the file as the room knew it (`roomFileHashes`:
+  read on open, or written by its last save). A reopen in the same process
+  resumes it when the file still hashes to one of them (the kept state is
+  newer, and the file is rewritten); any other file is an outside edit and wins,
+  with the room text in the backup. A timer (`retryKeptStates`, growing pause,
+  10 rounds) opens such a page the way a connection would and closes it again,
+  which saves the state once the database is back; after the last round the
+  state stays in memory for the next open. A database failure after the file's
+  rename is a `FileWrittenError`: the next save, or the next open, promotes the
+  written hash and redoes the index update (title, search text). A snapshot
+  that cannot be loaded fails the open instead of seeding from the file, and a
+  room whose open failed is dropped from the registry, its connections closed
+  (`dropUnboundRoom`). A table whose file does not parse is not written over,
+  but its room state is stored (no pending hash, marker untouched).
+  A reopen, a direct edit (`editDocBody`, table patches, internal readers via
+  `roomSettled`) and a git sync wait for the closing room's final save, at most
+  15 s (`closingRoomSaved`): after that the room is marked superseded (its
+  save skips the file and the kept state after any await), the kept state is
+  replaced by the room's (a superset), a reopen
+  resumes it, a direct edit answers 503 `page_saving` with `Retry-After` (the
+  web client does not retry it), and `settleRoomsForSync` fails the sync (status
+  error, retried later). Shutdown waits for closing rooms and retries kept
+  states once (10 s). A room's last save writes its file from the entry cached
+  at open when the page lookup fails. Boards obey the pause like pages. The pool
+  has a statement timeout (60 s, `DB_STATEMENT_TIMEOUT_MS`, 0 turns it off); the
+  migration runner lifts it for its own connection, and deleting a space raises
+  it for its one cascading statement. Taking the version from Git
+  (`resetSpaceToRemote`) flushes every room, closing ones included, then pauses
+  the saves of the space (`withSpaceSavesPaused`), and so does the fetch and merge
+  of a sync (`performSync`): a live room's save is refused and retried after; a
+  room that closes during the pause stores only its snapshot (no pending hash,
+  no file), so its next open finds the reset or merged file matching none of its
+  hashes, takes it as an outside edit, and keeps the room text in the backup.
+  A room opening on a page whose room closed during the pause resumes that
+  room's state (`takeKeptState`) and takes the file as not yet adopted, so the
+  merge reaches it by the ordinary reconcile (applied once per room, in two
+  passes); `saveClosedRooms` registers its saves as closing rooms. A closed room
+  is a destroyed `Y.Doc` that still takes updates and encodes its state: true of
+  yjs 13.6.x, pinned by a sentinel test in `persistOrderReview.test.ts`; check it
+  on a yjs upgrade. A sync commits local edits before it fetches, so a failed
+  fetch leaves them in the history. A room's last save by the entry remembered
+  from its last successful save verifies the file's front matter id first.
+  An open room a sync merge could not be applied to (a failing `git show`) is held
+  back (`markRoomUnmerged`): its text goes to `page_text_backups`, its saves
+  store the snapshot only, never the file or the marker, until the merge is
+  applied from the file on disk (`reapplyUnmerged`, at its next save and at the
+  start of the next sync), and the sync ends with status error meanwhile.
+  A room never runs two saves at once
+  (`createDebouncedWriter`). A kept state whose page is gone goes to
+  `page_text_backups` with a log line; a board whose save is refused drops its
+  kept state (logged). Kept states, the registry of rooms and the bounded waits
+  are per process: with several replicas (#39) two processes can hold different
+  states of one page, which this layer does not reconcile. Boards keep their own path and store no hash. Files
+  are written atomically (temporary file, then rename); the temporary files are
+  excluded from every `git add -A` and orphans are removed by a scan. A live
+  room never holds `\r`: CRLF and CR become LF wherever text enters a `Y.Text`.
+  Before the server replaces all of a live room's text (a file changed while
+  closed, a REST or MCP body write, "Take the version from Git") the old text
+  goes to `page_text_backups` (migration 035, no foreign key on purpose, so a
+  backup outlives its page; pruned by age at boot and daily).
 
 **Whiteboard reactions** (`web/src/diagrams/reactionsModel.ts`,
 `BoardReactions.tsx`) live in a dedicated root of the board's `Y.Doc`,
@@ -275,6 +362,58 @@ the remark/micromark pipeline of Reading (`web/src/markdown/pipeline.ts`), and
 the server's export and import code (`server/export/`, `server/confluenceImport.ts`).
 Plain TypeScript with no DOM lives in `shared/` so both sides import it.
 
+- **The H1 title is edited, not refreshed.** The repair that gives a legacy
+  page its H1 back (`pageTitleRepair` in `editor/protected-title.ts`, run from
+  `editor/index.tsx`) fills an empty `# ` only when the page is opened; a later
+  `title` (a refetch) only gives back an H1 that is missing altogether. An empty
+  `# ` in an open page is somebody retyping the title, in this tab or another,
+  and the refetched title must never be written under that caret — not on
+  blur either: a tab switch mid-retype did exactly that. The repair is one
+  insertion, never delete-and-reinsert, so concurrent typing and the Yjs undo
+  stack keep their positions; it is not tracked by the UndoManager. A title that auto-renames the file
+  changes the page path, so the editor's services facet is reconfigured in a
+  compartment; the CodeMirror view, caret and focus are not rebuilt. Replacing
+  the whole document on a page that held only its title (`# Title`) is a title
+  edit: the marker comes back and the typed line becomes the title, not a
+  paragraph under the old one (`protected-title.ts`, `isTitleOnlyDocument`).
+  Typing in front of the marker only shifts it right; the guard moves that same
+  marker back to the start and deletes the shifted one, so the typed text joins
+  the title instead of the line gaining a second `#`. Erasing the blank after
+  `#` restores the blank (`protectPageTitle`'s repair). A key typed over a
+  selection of the whole page is applied from `beforeinput` rather than by the
+  browser (Chrome left an empty line behind: `# New page\n\nH\nello`), and a
+  composition (IME) over the whole page, or in front of the marker, first has
+  its selection moved by a `compositionstart` observer, because the guard
+  rewriting text around a running composition doubled its first character.
+  The properties block sits on the next line, before it, never on the H1's
+  line break: there CodeMirror read a keystroke in the title back without the
+  break, the H1 guard took it for a replacement of the rest of the page and
+  dropped it, and the title could not be typed into (`title-slot.ts`).
+- **Backspace and Delete next to a table or a rule** never glue text onto the
+  table's last row or put it above a `---`; Clear formatting turns a whole
+  heading or quote into a paragraph and unlinks links; marker runs of four or
+  more asterisks are repaired by Bold, Italic and Clear formatting. Pasted
+  ChatGPT HTML is converted to tight lists, fenced code, one bold pair and
+  minimal escapes; a block paste on an empty line keeps one blank line on each
+  side.
+- **How a page opens.** Every ordinary entry — the tree, a link, a bookmark,
+  a reload, a duplicate, a copy — opens in Reading. A document the person
+  created with «+» (sidebar, tree row) or from a template opens in the mode
+  their space asks for: `spaces.new_page_mode` (migration 071; NULL follows the
+  instance default, env `FOLIO_NEW_PAGE_MODE`, `reading` when unset or
+  invalid), reported as `SpaceInfo.newPageModeOverride` and the effective
+  `SpaceInfo.newPageMode` (`server/newPageMode.ts`; instance value also in
+  `/api/config`). With `live` or `source` the call site passes router state
+  `{startEditing, mode, selectTitle}` (`web/src/app/routes/newPage.ts`,
+  `useNewPageOpenState`, read once by `PageContent`, wiped from the history
+  entry — never the address, so a reload opens Reading), and `PageEditor`
+  focuses the view and selects the title text after `# ` once the document has
+  synced (`selectNewPageTitle` in `protected-title.ts`; never in front of the
+  marker). Must not widen: the agent section, the new-template dialog, the
+  welcome wizard (always Live edit, no selection), duplicate and copy-to pass
+  no mode (`newPage.callSites.test.ts`); pages made by agents, MCP and import
+  never go through the web client. The setting is part of a space's trash
+  snapshot and restored with it.
 - **Status tag**, `:status[Done]{color=green}`: a remark text directive.
   `shared/status.ts` holds the palette (grey, blue, green, yellow, red,
   purple; anything else is grey), the label escaping and the parser of the
@@ -328,6 +467,24 @@ conflict leaves the markers in the text and marks the space until they are
 gone. "Take the version from Git" resets a space to the remote branch after
 saving the current state into a backup branch.
 
+Git credentials (`server/git.ts` `remoteAuthEnv`, `server/gitCredentials.ts`):
+authenticated operations (clone, fetch, push, the push-token check, probes with
+a token) run with `credential.helper` reset and `http.followRedirects=false`,
+both set through `GIT_CONFIG_COUNT/KEY_n/VALUE_n` entries appended after any the
+environment already has. The generated askpass helper answers only for the host
+of the repository: `FOLIO_ASKPASS_HOST` when the URL is known up front (clone,
+probes), otherwise the host of the clone's `remote.origin.url`; a prompt naming
+another host gets an empty answer. So a remote that answers 302 to another host
+never receives the token, and a repository that moved on the same host fails
+with git's redirect error until its URL is updated. Repository URLs never carry
+credentials in what Folio shows: `redactUrlUserinfo` (`shared/redactUrl.ts`)
+strips the userinfo of http(s) URLs from `SpaceInfo.git.repoUrl` and from
+`GitError` messages (so also from `last_error` and logs). A NEW URL with a
+username or password is refused with 400 in create-from-repo, `connect-git`
+and the branch/tree probes (the token goes in the token field). A stored
+`repo_url` that already has userinfo is left as it is and keeps syncing, since
+git reads the URL from the stored value and the clone's `origin`.
+
 ### Spaces inside a product repository
 
 A space can be bound to a folder of a repository (a root path such as
@@ -341,6 +498,14 @@ the same files.
   is parsed again and only Folio's keys may differ; if anything else moved,
   the block is rewritten from the parsed data without losing a key. A block
   that cannot be parsed is not touched.
+- **A file the scan rewrites** (an id stamped into a document or a board that
+  had none) is indexed with its post-write mtime and size, so the next boot
+  skips it; `updatedAt` still comes from the mtime before the stamp, because
+  stamping an id is not an edit. The scan reports `idsStamped`; at boot and
+  when a space is created from a repository, Folio commits those stamps at
+  once as `Folio <folio@instance>` (`folio: stamp page ids (N pages)`, under
+  the space lock, not pushed) instead of leaving them for the next quiet
+  commit to credit to whoever edited last.
 - **Light footprint.** A space with a root path (`isLightFootprintSpace`)
   never gets an `id` written into its files, neither on a scan nor on create
   or save. The id lives in the index, found again through the mechanism that
@@ -414,9 +579,23 @@ Every path that returns content filters by these rules: the tree, search,
 quick switcher, subtree, backlinks, collaboration, MCP, export. The public
 site applies its own, narrower policy (see below).
 
-**Public-demo mode** (`server/demo.ts`, `ORBIA_DEMO_MODE=1`) is inert unless
-switched on (the project's own demo runs it at <https://demo.foliowiki.online>,
-shared login, data reset every 24 hours): `GET /api/auth/state` then carries the demo accounts (to
+**No role -> 404, role too low -> 403.** A caller who cannot read a space or a
+page (no space role, a page restriction they do not pass, `.agent/**` below
+space admin, an instance administrator without a content role included) gets
+the same `404` as for an unknown id, so the answer is no existence probe; `403`
+is only for a caller who has a role that is too low for the action. Use the
+helpers in `server/auth/session.ts` (`requireSpaceRole`,
+`requireSpaceAdministrator`, `requirePageRole`) instead of hand-rolled
+`spaceExists` + role checks, and keep the order: resolve access first, then
+look at anything about the target (kind, payload, existence of an id) that
+could differ between "exists" and "does not". Where a probe cannot be closed,
+list it in LIMITATIONS ("Existence of spaces and pages"). The one deliberate
+exception is a form's anonymous submit: a guest with a VALID share token for
+that form keeps a localized `403` when the form takes no anonymous answers;
+an absent or invalid token is `404`.
+
+**Public-demo mode** (`server/demo.ts`, `ORBIA_DEMO_MODE=1`, `FOLIO_DEMO_MODE` still accepted) is inert unless
+switched on. Orbia does not publish a demo site. <https://demo.foliowiki.online> is the upstream Folio demo, not this project. When you turn the mode on for your own instance, `GET /api/auth/state` carries the demo accounts (to
 signed-out visitors only) and the reset interval, the sign-in screen shows
 account cards and the app a banner. For everyone in that mode, tokens, the
 assistant and AI keys, endpoints that reach a host the caller picks (git,
@@ -469,7 +648,7 @@ again the token cannot be told apart from the live space's.
 without a `trash_items` row, and a row is never deleted while one of its files
 is still on disk. Otherwise the backfill (`backfillTrashFromDisk`, started
 when the trash routes register at boot) files the leftovers under their slug,
-which a newer space may hold.
+without their access rules.
 
 - Order: a deletion inserts the row, then moves the files; a failed move puts
   back what moved, then drops the row. A purge (`purgeTrashItem`,
@@ -485,7 +664,14 @@ which a newer space may hold.
   unlocked) and runs unlocked without Redis.
 - Backfill: a `<stamp>/<space>` directory that any row covers is skipped
   whole; a leaf file next to a directory of its stem is one item; a directory
-  holding `.git` is a space; links are never followed.
+  holding `.git` is a space; links are never followed. A page whose own space was
+  deleted after it (a kind `space` row, or a `<stamp>/<slug>` on disk laid out
+  as a whole space; the stamp is the deletion time of a legacy entry) while a
+  live space of that slug exists stays on disk with a warning. The live
+  space's `created_at` alone is no signal: a database loss or a
+  re-registration resets it to now(), and a restored space has a fresh one, so
+  those entries are recorded. A whole space is recorded, since its row stays
+  hidden from the live space's administrators.
 - Crash after the insert, before the move: the row points at nothing. For a
   page, the self-heal drops it on the next restore attempt. For a space, the
   trash lists a live space as deleted until a restore attempt or a purge
@@ -591,6 +777,15 @@ without an account. It is the running application in a second mode, not a
 static export: nothing is copied, and the publishing settings live in
 PostgreSQL, not in Git.
 
+- **Shared and public pages have the app's side panel.** A page opened through
+  a share link or on a public site shows a table of contents (indented by the
+  heading's real level), and its Notes and TODO sections, drawn from the page
+  text the visitor is already allowed to read; nothing extra is fetched. A form's
+  share dialog writes the form's own `public` flag (through `PUT
+  /api/pages/:id`) to accept answers without signing in, and a guest on a
+  closed form sees a notice and a disabled Submit up front. A share view is
+  rendered outside `AuthProvider`, so it passes the optional session user down;
+  a loading session is never treated as "closed".
 - **Visibility.** `public` includes `instance`: every active user stays an
   implicit viewer, so signed-in people read a public space exactly as they read
   an open one. The one predicate is `spaceOpenToInstance()` in
@@ -638,11 +833,21 @@ PostgreSQL, not in Git.
 
 ### Agents
 
-- **MCP** at `/mcp`, 52 tools, each with explicit `title` and
+- **MCP** at `/mcp`, 59 tools, each with explicit `title` and
   `readOnlyHint` / `destructiveHint` / `idempotentHint` / `openWorldHint`
   annotations, plus a short `instructions` text on `initialize`. `search` and `fetch` are read-only twins of `search_pages` and `read_page` with the same access rules; they exist because ChatGPT deep research and company knowledge only accept tools with exactly those names. Ready-made client setups live in `integrations/` (placeholders only), and `.claude-plugin/marketplace.json` makes the Claude Code plugin installable from this repository. It accepts a
-  personal access token (`orbia_pat_…`) or an OAuth access token
-  (`orbia_oat_…`); the code is `server/mcpRoutes.ts`. Folio is its own OAuth
+  personal access token (`orbia_pat_…`, or a token issued earlier as `folio_pat_…`), an OAuth access token
+  (`orbia_oat_…`, or `folio_oat_…` issued before the rename), or (opt-in, `server/mcpJwt.ts`) an external OIDC / RFC 9068
+  Bearer JWT verified against the configured issuer's JWKS
+  (`ORBIA_MCP_JWT_ISSUER` + `ORBIA_MCP_JWT_AUDIENCE`, with `FOLIO_MCP_JWT_*` still accepted when the `ORBIA_` name is unset, mapped through
+  `user_identities(issuer, subject)` of an enabled OIDC provider, immutable
+  subject claim only, with an optional verified-`email` fallback that links
+  the subject on first match like SSO (`auth.sso_link` audit, `already_linked`
+  afterwards, never an admin); ID tokens refused; `scope`/`scp` mapped to
+  `read`/`write` (no claim = both); JWKS cached 10 min with a 6 h stale
+  window; returns 403 without `WWW-Authenticate` when the account is missing
+  or disabled, 503 on JWKS/discovery outage, never accepted on REST); the mount is
+  `server/mcpRoutes.ts`. Orbia is its own OAuth
   2.1 authorization server (`server/oauth/`, migration 034): discovery
   documents, dynamic client registration and Client ID Metadata Documents,
   authorization code with PKCE S256 only, consent on top of the cookie
@@ -788,6 +993,37 @@ PostgreSQL, not in Git.
 
 ## What must never break
 
+- An assistant conversation has at most one active run, enforced by the
+  database: the partial unique index `ai_runs_one_active_per_conversation`
+  (migration 073, `WHERE status = 'running'`) is the real guard, the in-memory
+  map in `runs.ts` only a fast path for one process. `startRun` saves the user
+  message and the `ai_runs` row in ONE transaction and turns the index's 23505
+  into the same 409 as the fast path; the final answer and the terminal state
+  of the run are also one transaction (`finishDone`, `finishCancelled`; a
+  failing terminal write is retried, then kept in a pending set retried on a
+  timer, dropped on a permanent error or after about 10 minutes). A live run
+  refreshes `ai_runs.heartbeat_at` every 15 s; a run whose process died is
+  released after its heartbeat goes stale (120 s, above the longest event-loop
+  stall seen): a periodic sweep marks stale `running` rows that no live run of
+  this process owns as `error`, and a start that hits the index does the same
+  for its conversation's row. A finishing write that finds its row no longer
+  `running` (released meanwhile) rolls its answer back and ends the run as an
+  error; one that finds its own earlier commit (`done`) reuses that answer.
+  A graceful shutdown aborts this process's live runs (they finish as
+  `cancelled` with their partial text) and marks what is left as `error`
+  (`markRunsInterrupted`). Boot recovery (`recoverAfterRestart`) releases only
+  rows with a stale heartbeat, but still assumes one process otherwise: owner
+  filtering belongs to the multi-replica stages. The cost of not releasing
+  fresh rows at boot: after a hard crash (OOM, `kill -9`) a conversation whose
+  run was live stays busy for up to 120 s; a graceful stop has no such delay. An
+  owner id on the row would let boot release its own rows at once.
+  Every run starts through `startRun`; never
+  insert into `ai_runs` or a user turn anywhere else.
+- A day page of the journal is `<folder>/YYYY-MM-DD.md`, titled with the ISO
+  date, and a day has one page: the same date asked twice, or by two clients at
+  once, returns the same id. Nothing may name a day page from a localized date.
+  The journal list reads `pages_index.path` with `COLLATE "C"` like the other
+  folder lookups.
 - Page writes (create, copy, duplicate, make template, from template) reindex
   only the paths they touched (a scoped scan); a full `scanSpace` remains the
   fallback and the boot/Git path. Folder-prefix lookups use byte-order range
@@ -800,6 +1036,33 @@ PostgreSQL, not in Git.
 - The collaborative-editing snapshot is not a cache. Deleting it or dropping
   sockets to force a reload duplicates content in clients that still hold the
   old document.
+- A document or data-table room's save stores its snapshot, with the pending
+  file hash, before it writes the file, and promotes that hash to the marker
+  after. A file such a room writes is known to `ydoc_state` by one of the two
+  hashes, except the final save of a closing room or a shutdown whose snapshot
+  step failed (the room state is then kept in memory with the hashes of the
+  file, and never dropped silently), and a table whose canonical form does not
+  parse back (no hash: the file wins by key).
+- While files of a space are rewritten from outside (a reset to remote, the
+  merge of a sync) no room save writes a file of that space, a closing room
+  included: it stores its snapshot only. Otherwise a closing room's old text
+  lands on the merged or reset file and is pushed by the next commit.
+- Nothing waits for a closing room's final save for ever: the wait is bounded,
+  and what goes on after it must not write under a save that may still land.
+- The rooms of one page are ordered in the database (migration 075,
+  `ydoc_state.room_epoch`, sequence `ydoc_room_epoch_seq`). A room takes a
+  number when it opens, after the wait for a closing room; a room seeded from a
+  kept state, resumed from a room closed during a merge, or opened by the retry
+  takes a new one like any other (it descends from the older state, its writes
+  win). The snapshot upsert, and the marker promotion, apply only while the row's
+  epoch is not higher than the writer's, in the statement itself: a save that
+  reaches the database late (a hung query, a half-open connection, a restart
+  between steps) lands nowhere, and its file step, marker and kept state are
+  skipped. A write by a doc that is no room (a scratch doc of a reset, an offline
+  create) takes a fresh number, so it is the newest; an open room refused by such
+  a row takes a new number too. Rows from before the migration have epoch 0.
+  Nothing repairs after the fact. The same rule orders writers from several
+  processes (#39): the sequence is the database's.
 - Whatever Folio writes into a Markdown table must remain a valid GFM table
   that GitHub and GitLab render without debris.
 - The tree signal carries no titles, paths or page ids, and goes only to
@@ -1138,20 +1401,25 @@ Each of these was a real defect. They are here so that nobody pays twice.
   Confluence import into such a space still writes `id`s.
 - Folio runs as one server process. Real-time rooms and sockets live in that
   process, so several processes behind one address need a deliberate design.
-- A restored space comes back in direct mode: the trash snapshot
-  (`buildSpaceSnapshot`) does not record the agent mode.
-- A space restored as `<slug>-restored` from a private remote cannot sync:
-  it keeps the remote URL without a token, `connect-git` answers 409 because
-  the space is already connected, and no route gives it a token.
+- A space deleted before its trash snapshot recorded the agent mode comes
+  back in direct mode.
+- A space restored as `<slug>-restored` keeps the remote URL without a token
+  and cannot sync with a private remote until a space administrator sets one
+  ("Replace access token", `PUT /api/spaces/:space/git/token`). Once it has
+  one, it and a recreated original space can both push to the same branch.
 - After upgrading, the boot backfill records trash leftovers of older versions
-  under their slug (`deleted_by` and `payload` NULL); the first operator query
-  under "Trash and space slugs" lists those older than the live space.
+  under their slug (`deleted_by` and `payload` NULL), except pages whose space
+  was deleted after them while a newer space of that slug is alive, which stay
+  on disk and are logged at each boot.
+  Rows recorded by earlier versions stay: the first operator query under
+  "Trash and space slugs" lists those older than the live space.
+- At startup, a directory under `data/repos` without a space row becomes a
+  space unless it is empty or its name starts with a dot: a non-empty
+  directory left by an interrupted clone, or a dropped-in folder or vault
+  with a non-canonical name, is still registered.
 
 **Defects**
 
-- `withTransaction` (`server/db/pool.ts`) holds a checked-out client with no
-  `error` listener: a database disconnect during a transaction is an uncaught
-  exception, and the process exits. `deleteSpace` has its own listener.
 - Many server test suites still delete into the checkout's `data/.trash`. A
   vitest `setupFiles` pointing `__setTrashRootForTests` at a temporary
   directory under `data/` would fix them all at once (a root on another

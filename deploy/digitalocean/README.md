@@ -1,11 +1,11 @@
-# Folio on DigitalOcean
+# Orbia on DigitalOcean
 
 ## Not App Platform
 
 DigitalOcean's App Platform has no persistent volumes: "App Platform does not
 currently support volumes", and a service's local filesystem is wiped on every
 deploy ([DigitalOcean docs](https://docs.digitalocean.com/products/app-platform/how-to/store-data/)).
-Folio stores the Git repositories of your spaces on disk, so it cannot run
+Orbia stores the Git repositories of your spaces on disk, so it cannot run
 there, and a `.do/deploy.template.yaml` ("Deploy to DO" button) would give you
 an instance that loses its pages at the next deploy. There is no such button
 for that reason.
@@ -31,7 +31,7 @@ comfortable for a team. The 25 GB disk is enough to start. Pick the Ubuntu 24.04
    (Caddy gets the certificate as soon as DNS answers).
 4. Open `https://your.domain` (or `http://<droplet-ip>:4870`).
 
-Without a domain the address is plain http: use it to try Folio, not to host a
+Without a domain the address is plain http: use it to try Orbia, not to host a
 team on the open internet.
 
 ### Or by hand
@@ -39,7 +39,7 @@ team on the open internet.
 ```bash
 ssh root@<droplet-ip>
 curl -fsSL https://get.docker.com | sh
-ORBIA_DOMAIN=wiki.example.com bash -c "$(curl -fsSL https://raw.githubusercontent.com/evergreen-it-dev/folio/main/deploy/vps/install.sh)"
+ORBIA_DOMAIN=wiki.example.com bash -c "$(curl -fsSL https://raw.githubusercontent.com/absir1949/orbia/main/deploy/vps/install.sh)"
 ```
 
 Everything else (settings, update, backup) is in [`../vps/`](../vps/README.md).

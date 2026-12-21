@@ -14,12 +14,12 @@ links:
   - label: Website
     url: https://foliowiki.online
   - label: Documentation
-    url: https://github.com/evergreen-it-dev/folio/blob/main/docs/INSTALL.md
+    url: https://github.com/absir1949/orbia/blob/main/docs/INSTALL.md
   - label: Github
-    url: https://github.com/evergreen-it-dev/folio
+    url: https://github.com/absir1949/orbia
 contributors:
-  - name: Evergreen
-    url: https://github.com/evergreen-it-dev
+  - name: absir1949
+    url: https://github.com/absir1949
 schema:
   type: object
   required:
@@ -33,7 +33,7 @@ schema:
     appServiceImage:
       type: string
       title: App Service Image
-      default: ghcr.io/evergreen-it-dev/folio:latest
+      default: ghcr.io/absir1949/orbia:latest
 benefits:
   - title: Your content is yours
     description: Every page is a plain file in a Git repository you control. Stop using Folio and the files are still there.

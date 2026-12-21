@@ -110,6 +110,7 @@ All settings live in the `.env` file next to `docker-compose.yml`. Copy
 | `ORBIA_SESSION_TTL_DAYS` | `30` | How long a browser sign-in lasts, in days, counted from sign-in (not extended while the person works). A missing or invalid value keeps 30. |
 | `ORBIA_PWA` | on | `off` switches off the installable app and offline reader. The server then answers `/sw.js` with a replacement worker that removes the reader's caches and saved copies (not the queue of offline edits) and unregisters itself, and hides the manifest and "Save for offline reading". **Use it before rolling back** to a version without the offline reader: set `ORBIA_PWA=off`, wait a day for browsers to fetch it, then deploy the older version. Without it, browsers keep the old worker, because a version without `/sw.js` cannot replace it. |
 | `ORBIA_DEMO_MODE` | off | `1` turns on public-demo mode for running your own demo: one-click demo accounts and a banner, and tokens, the assistant, outbound git and import, new spaces, share links and invitations are disabled. The accounts it offers are listed in `ORBIA_DEMO_ACCOUNTS` (a JSON array, in single quotes in `.env`); `ORBIA_DEMO_RESET_HOURS`, `ORBIA_DEMO_MAX_UPLOAD_MB`, `ORBIA_DEMO_MCP_RPM` and `ORBIA_DEMO_MCP_WRITES_PER_HOUR` are optional. See `.env.example`. |
+| `ORBIA_NEW_PAGE_MODE` | `reading` | How a page opens right after someone creates it with "+" or from a template: `reading` (read-only, click Edit), `live` (Live edit) or `source`, with the editor focused and the placeholder title selected. A space administrator can override it per space (space menu, **Default mode for new pages…**). Any other value logs a warning at start and uses `reading`. `FOLIO_NEW_PAGE_MODE` is still accepted when `ORBIA_NEW_PAGE_MODE` is unset. |
 | `ORBIA_DEFAULT_REPO_URL` | empty | Prefilled into the repository field of the "create space" dialog. |
 | `CURSOR_AGENT_TIMEOUT_MS`, `CURSOR_AGENT_TIMEOUT_MS_AGENT`, `CURSOR_AGENT_IDLE_TIMEOUT_MS` | `300000`, `1800000`, `600000` | Deadlines of one assistant run in milliseconds: Ask mode, Agent mode, and no activity at all. Empty keeps the default. |
 
@@ -307,6 +308,28 @@ Provider notes:
   custom authorization server, `https://<org>.okta.com/oauth2/default`). Add a
   `groups` claim in the authorization server if you want it.
 - **Google**: see below.
+
+### External OIDC JWTs for `/mcp`
+
+To place an external OAuth 2.1 proxy in front of `/mcp` (forwarding an IdP access token as `Authorization: Bearer <jwt>`), set both `ORBIA_MCP_JWT_ISSUER` and `ORBIA_MCP_JWT_AUDIENCE`. The same names with the `FOLIO_` prefix are still accepted when the `ORBIA_` name is unset. An empty `ORBIA_` value blocks the legacy one. `ORBIA_OIDC_ALLOW_HTTP` is preferred over `FOLIO_OIDC_ALLOW_HTTP` the same way.
+
+| Setting | What it does |
+|---|---|
+| `ORBIA_MCP_JWT_ISSUER` | Exact `iss` claim expected on the JWT, for example `https://sso.example.com/realms/acme`. Must use `https://` (`http://` is accepted on loopback addresses `localhost`, `*.localhost`, `127.0.0.1`, `[::1]`, or with `FOLIO_OIDC_ALLOW_HTTP=1`). |
+| `ORBIA_MCP_JWT_AUDIENCE` | Comma- or space-separated allowed `aud` values, for example `folio-mcp`. Use a dedicated audience for Folio MCP (an audience mapper in the IdP), never a browser client id. Required whenever `ORBIA_MCP_JWT_ISSUER` is set. |
+| `ORBIA_MCP_JWT_JWKS_URI` | Optional explicit JWKS URL. When omitted, Folio discovers `jwks_uri` from `<issuer>/.well-known/openid-configuration` (verifying that the discovery `issuer` matches verbatim and refusing loopback `jwks_uri` for remote issuers). Cloud metadata and link-local addresses are refused whatever a host name resolves to. |
+| `ORBIA_MCP_JWT_SUBJECT_CLAIM` | JWT claim (dot paths allowed) matched against `user_identities.subject` of an enabled OpenID Connect provider with this issuer (the row is created when a person signs in through OIDC SSO, or by the email link below). Defaults to `sub`. It must be an immutable identifier assigned by the IdP (`sub`, `oid`, ...): `email`, `preferred_username`, `upn`, `name` and similar claims are refused at startup. Identities of SAML providers never match. |
+| `ORBIA_MCP_JWT_ALLOWED_CLIENTS` | Comma- or space-separated allowed `azp` / `client_id` values, pinning tokens to specific clients. Strongly recommended; required when the issuer is Google (any Google service account can mint an ID token with an arbitrary audience). |
+| `ORBIA_MCP_JWT_EMAIL_MATCH` | `true` or `false` (any other value fails startup). `true`: when `(issuer, subject)` has no `user_identities` row, find an existing Folio account by the standard OIDC `email` claim. Requires `email_verified: true` (providers that omit it, such as Entra ID, are refused), a non-empty `ORBIA_MCP_JWT_ALLOWED_DOMAINS`, and an enabled OpenID Connect provider in Folio's SSO settings with the same issuer whose allowed domains include the email's domain (the link is stored against it, and that provider's web sign-in then works for the subject too; a provider with no allowed domains links nobody by email, as in SSO). The first match links `(issuer, subject)` to the account and writes an `auth.sso_link` audit entry, exactly like SSO account linking; afterwards only that subject matches, and another subject presenting the same email is refused (`already_linked`). An instance admin is never matched by email: link the admin through SSO first. Never creates accounts. |
+| `ORBIA_MCP_JWT_ALLOWED_DOMAINS` | Comma- or space-separated email domains. Gates email matching (also checked against Google `hd` when present) and, when set, the `user_identities` path as well, as an SSO provider's allowed domains gate every sign-in: the token must then carry an `email` in an allowed domain. The SSO provider's own allowed domains are checked on that path too whenever the token carries `email` or `hd`. Required when `ORBIA_MCP_JWT_EMAIL_MATCH=true`. |
+
+Token rules:
+
+- Only access tokens are accepted. The header `typ` must be `at+jwt` / `application/at+jwt` (RFC 9068), or a plain `JWT` (or none) on a token that carries no `nonce`, no `at_hash` and no ID/refresh/logout `typ` claim: OIDC ID tokens are refused.
+- Scopes: when the token carries a `scope` or `scp` claim it must contain a Folio scope, `read` or `write` (optionally prefixed `folio:` or `mcp:`, as in `folio:write`); `write` implies `read`, and a read-only token cannot write. A token whose scope claim holds nothing Folio recognises (Keycloak's default `profile email`, for instance) is refused with `403`: add a client scope such as `folio:write` for the MCP client in the IdP. A token with no scope claim at all keeps `read` and `write` (the gateway in front decides what a client may do); Folio's space/page rights and review mode apply either way.
+- The signing keys are cached for 10 minutes (an unknown `kid` refetches sooner, at most every 30 seconds), and a key removed from a freshly fetched JWKS stops verifying at once. If the IdP is unreachable, keys fetched within the last 6 hours keep verifying; beyond that requests get `503`. A kid-less token is tried against at most 5 keys of the matching type.
+
+Leave all `ORBIA_MCP_JWT_*` variables empty (or `ORBIA_MCP_JWT_EMAIL_MATCH=false` alone) to keep external JWT auth off; partial or unsafe configuration fails startup. External JWTs are accepted on `/mcp` only (never on `/api/*` or cookie-only admin routes), and PATs (`orbia_pat_*`, with `folio_pat_*` still accepted) plus OAuth tokens (`orbia_oat_*`, with `folio_oat_*` still accepted) keep working alongside them. A refused external JWT gets `401` with `WWW-Authenticate: Bearer error="invalid_token"`, without a pointer to Orbia's own OAuth metadata.
 
 ### Syncing groups from the identity provider
 
@@ -729,27 +752,24 @@ docker compose up -d
 ```
 
 Spaces connected to a remote Git repository also keep their pages in that
-repository after each synchronization.
+repository after each synchronization, except restricted pages, which live only
+on the Folio server: back up the data volume and the database as above.
 
 ## One-click and PaaS
 
-The kits under `deploy/` still pull the upstream Folio image
-(`ghcr.io/evergreen-it-dev/folio`, amd64 and arm64). This repository does not
-publish a container image, so those kits do not run Orbia. To run Orbia, clone
-this repository and start Compose from the repository root, as in
-[On your computer](#on-your-computer).
-
-Each kit's README still describes that upstream image: steps, settings,
-updating and backup.
+The kits under `deploy/` pull `ghcr.io/absir1949/orbia:latest` (linux/amd64
+and linux/arm64), published from this repository. Each kit's README has the
+steps, settings, update, and backup. Cloning the repository and running
+`docker compose up -d` at the root still builds from source instead.
 
 | Platform | How | Kit |
 |---|---|---|
-| Any Linux server | one command: `install.sh` (default image is still upstream Folio; see the kit README) | [deploy/vps](../deploy/vps/) |
+| Any Linux server | one command: `install.sh` | [deploy/vps](../deploy/vps/) |
 | Coolify | paste a Compose file (the upstream project runs its production on Coolify) | [deploy/coolify](../deploy/coolify/) |
 | Railway | [upstream template](https://railway.com/deploy/folio) | [deploy/railway](../deploy/railway/) |
 | Render | Blueprint, paid plan (disk) | [deploy/render](../deploy/render/) |
 | DigitalOcean | Droplet with cloud-init | [deploy/digitalocean](../deploy/digitalocean/) |
-| Dokploy | upstream catalog template (Create Service > Template > Folio), or compose + template files | [deploy/dokploy](../deploy/dokploy/) |
+| Dokploy | compose file in this repo (`ghcr.io/absir1949/orbia:latest`). The hosted Dokploy catalog entry is still the upstream listing | [deploy/dokploy](../deploy/dokploy/) |
 | CapRover | One-Click App | [deploy/caprover](../deploy/caprover/) |
 | Easypanel | template files | [deploy/easypanel](../deploy/easypanel/) |
 | Portainer | stack | [deploy/portainer](../deploy/portainer/) |

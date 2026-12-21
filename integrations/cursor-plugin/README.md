@@ -2,7 +2,7 @@
 
 A Cursor plugin that connects the agent to your Folio wiki over MCP and teaches it how to work with it. It bundles:
 
-- the `folio` MCP server, with all 52 Folio tools (search, pages, data tables, forms, bases, whiteboards, history);
+- the `folio` MCP server, with all 57 Folio tools (search, pages, data tables, forms, bases, whiteboards, history);
 - the `folio-wiki` rule: for conventions, decisions and runbooks the agent searches the wiki first and links the page it used;
 - the `folio-wiki` skill: find, read, change as little as possible, re-read, link the result;
 - the `release-notes` skill: compare `git log` since the last tag with the wiki and write release notes.
@@ -29,9 +29,9 @@ You need a Folio account and your Folio address. Cursor runs on your machine, so
 
 If you only want the MCP server and the rule, without a plugin, use the files in [../cursor](../cursor/README.md).
 
-## Try it on the public demo
+## No public demo
 
-The demo does not issue personal tokens, so the token route does not work there. Cursor's documentation describes OAuth for remote MCP servers: add `https://demo.foliowiki.online/mcp` as a server without a header and sign in as Sam. The demo login is shared and its data resets every 24 hours. Do not connect an agent that has a shell or your own keys, and do not enter personal data.
+Orbia does not publish a public demo. <https://demo.foliowiki.online> is the upstream Folio demo, not this project. Connect the plugin to your own Orbia.
 
 ## Safety
 

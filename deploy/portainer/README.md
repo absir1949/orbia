@@ -24,7 +24,7 @@ Proxy Manager, Caddy).
 
    Optional: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
    `GOOGLE_ALLOWED_DOMAINS`, `CURSOR_API_KEY`, `ORBIA_IMAGE` (to pin a
-   release, e.g. `ghcr.io/evergreen-it-dev/folio:v0.1.0`).
+   published tag, for example `ghcr.io/absir1949/orbia:vX.Y.Z`).
 4. **Deploy the stack**. When `app` shows **healthy**, open the address. The
    first account is the administrator.
 
@@ -35,7 +35,7 @@ For HTTPS point your reverse proxy at the host's port `4870` (or attach the
 
 ## Deploy from Git instead
 
-Choose **Repository**, repository `https://github.com/evergreen-it-dev/folio`,
+Choose **Repository**, repository `https://github.com/absir1949/orbia`,
 Compose path `deploy/portainer/stack.yml`, and set the same variables. Portainer
 can then redeploy when the file changes (GitOps updates).
 

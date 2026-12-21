@@ -13,7 +13,7 @@ In a project:
 1. **+ Service** > **Postgres**. Name it `folio-db`. Note the generated password.
 2. **+ Service** > **Redis**. Name it `folio-redis`. Note its password.
 3. **+ Service** > **App**. Name it `folio`.
-   - **Source** > Docker image: `ghcr.io/evergreen-it-dev/folio:latest`.
+   - **Source** > Docker image: `ghcr.io/absir1949/orbia:latest`.
    - **Environment**, replacing the words in angle brackets (the project name
      is shown at the top of Easypanel; the database name is the project name):
 

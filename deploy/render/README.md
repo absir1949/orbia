@@ -4,11 +4,11 @@
 the app from the published image, a PostgreSQL database, a Key Value
 (Redis-compatible) instance and a persistent disk.
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/evergreen-it-dev/folio)
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/absir1949/orbia)
 
 The button reads [`render.yaml`](../../render.yaml) from the root of the
 repository. It works once the repository is public and the image
-`ghcr.io/evergreen-it-dev/folio` is published and public.
+`ghcr.io/absir1949/orbia` is published and public.
 
 ## What it costs, and why not free
 

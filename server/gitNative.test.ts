@@ -416,7 +416,10 @@ describe('git-native spaces (round 3, real git + real PG)', () => {
     expect(await git.hasRemote(dir)).toBe(true);
     const localHeadAfter = (await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: dir })).stdout.trim();
     expect(localHeadAfter).not.toBe(localHeadBefore);
-    await expect(execFileAsync('git', ['merge-base', '--is-ancestor', localHeadBefore, localHeadAfter], { cwd: dir })).resolves.toBeTruthy();
+    // GHSA-f4q8 B: what reaches the remote is ONE fresh root commit (no history behind it, so no page that was restricted at
+    // any time can leak through an old version); the previous tip stays local in refs/folio/pre-connect.
+    expect((await execFileAsync('git', ['rev-list', '--count', 'HEAD'], { cwd: dir })).stdout.trim()).toBe('1');
+    expect((await execFileAsync('git', ['rev-parse', 'refs/folio/pre-connect'], { cwd: dir })).stdout.trim()).toBe(localHeadBefore);
     const remoteHead = (await execFileAsync('git', ['rev-parse', 'main'], { cwd: bareDir })).stdout.trim();
     expect(remoteHead).toBe(localHeadAfter);
 
@@ -728,8 +731,10 @@ describe('git.listRemoteBranches / git.validateRepoUrl (round: create-space bran
     const { ensureAskpassScript } = await import('./gitCredentials.js');
     const script = await ensureAskpassScript();
     const env = { ...process.env, FOLIO_ONEOFF_TOKEN: 'ghp_example_token' };
-    const user = await promisify(execFile)('node', [script, "Username for 'https://github.com': "], { env });
-    const pass = await promisify(execFile)('node', [script, "Password for 'https://x-access-token@github.com': "], { env });
+    // Outside any clone (no origin to take the expected host from), as a probe before a space exists runs.
+    const cwd = (await import('node:os')).tmpdir();
+    const user = await promisify(execFile)('node', [script, "Username for 'https://github.com': "], { env, cwd });
+    const pass = await promisify(execFile)('node', [script, "Password for 'https://x-access-token@github.com': "], { env, cwd });
     expect(user.stdout).toBe('x-access-token');
     expect(pass.stdout).toBe('ghp_example_token');
   });

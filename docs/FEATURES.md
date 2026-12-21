@@ -39,11 +39,20 @@ Three modes, switched at the top right:
 
 A reader without edit rights sees Reading only.
 
+**A new page can open ready to type.** By default a page made with "+" or from
+a template opens in Reading like every other page. The instance
+(`FOLIO_NEW_PAGE_MODE=reading|live|source`) and each space (a space
+administrator's **Default mode for new pages…** in the space menu) can ask for
+Live edit or Source instead: the new page then opens in that mode with its
+placeholder title selected, so the first thing you type becomes the title. A
+link, a bookmark, a reload, a duplicate or a copy still opens in Reading.
+
 **What can be inserted** (with `/` or the toolbar): headings, lists (bulleted,
 numbered, checklist), a table, a code block, a **Mermaid diagram** (with a
 visual editor), an image, a link, a quote, **callouts** (`> [!NOTE]`, `tip`,
 `important`, `warning`), a collapsible details block, emoji, a divider, and
-`::pagetree` — a live tree of child pages right in the text.
+`::pagetree` — a live tree of child pages right in the text. A Mermaid diagram
+can be zoomed, panned and opened in a full-screen viewer.
 
 **Obsidian markup is read, not written.** A vault's notes look right in Folio:
 the files are never changed, Folio only draws what is already in the text, in
@@ -456,11 +465,25 @@ Data tables, forms, file uploads and templates need a connection.
 ## 5. Git
 
 - A space can be created empty, **cloned from a remote repository**, or
-  connected to a repository later. Several spaces can live in one repository
-  in different folders.
+  connected to a repository later (only by an instance administrator, who sees
+  how many restricted pages will stay on the server). Several spaces can live
+  in one repository in different folders.
+- **Restricted pages never go to the remote.** A page with an access
+  restriction, everything below it, and attachments only such pages use stay
+  on the Folio server and are not committed or pushed. A page that becomes
+  restricted stops being pushed (versions already on the remote stay there).
+  If the remote has a file at the same path, the restricted page is renamed
+  with a `-restricted` suffix.
 - Edits are written to disk immediately, and **the commit is made after about
   90 seconds of quiet** in the space. Right after saving, the history may
   still be empty.
+- **"Replace access token"** (space menu, space administrators, browser
+  session only): a new https token for a space that already has an https
+  repository, for an expired token or a space restored as `<slug>-restored`.
+  Before saving it, Folio checks that the token can push to the repository
+  (a dry-run push that writes nothing) and keeps the current token if the
+  push is refused or the repository cannot be reached. `PUT /api/spaces/:space/git/token` with an empty token removes it;
+  an SSH repository takes no token (400).
 - The synchronization state is visible in the interface: local, clean,
   syncing, ahead, behind, conflict, error — with the number of commits and who
   synchronized last.
@@ -890,6 +913,18 @@ it exactly as they read a space with `instance` visibility.
   tree or in search, but links to them are resolved, counted in backlinks and
   reported when missing.
 
+### Journal (daily notes)
+
+The journal is always on. Each day is one page, `journals/YYYY-MM-DD.md`, in the
+`home` space when you can open it, otherwise in the first space you can open.
+The sidebar link and Cmd/Ctrl+J open it. Today follows the date on your computer.
+The calendar marks days that already have a page. Opening today starts the editor
+at the end of the page. A template is used only when the space has
+`_templates/journal.md` or `_templates/daily.md`.
+
+Agents read the journal with `read_journals` and add to a day with `append_journal`.
+Pass `date` as your local date. Without it, `append_journal` uses the server's date.
+
 ## 9. Data tables
 
 A table is a small database inside the wiki.
@@ -902,7 +937,10 @@ own container.
 - **Column types**: text, long text, number, date, checkbox, select, status,
   user, link.
 - **Views** — tabs with their own set and order of columns, widths, sorting by
-  several columns, a filter tree (`and`/`or`) and pinned columns.
+  several columns, a filter tree (`and`/`or`), pinned columns, and an optional
+  **Kanban** layout grouped by a `status` or single `select` column (with
+  cross-column drag and drop, an accessible card action menu, per-column quick
+  card creation, and Undo).
 - **Filters** including "me", "today", "this week", "last N days".
 - **Limits**: 20,000 rows, 80 columns, 50,000 characters in a cell, 500 options
   in a list, 50 views. A table above the row limit **opens read-only** instead
@@ -914,8 +952,11 @@ A small counterpart of Google Forms that writes answers into a data table. A
 form and a table are linked one to one: a form field is a table column.
 
 A form can be made public, so that people answer without an account. That
-needs **both** the "public" flag **and** a valid share link to the form.
-Anonymous answers are rate-limited.
+needs **both** the "public" flag **and** a valid share link to the form. The
+form's share dialog has an **Accept answers without signing in** switch for
+the flag (creating the first link on a closed form turns it on); a guest who
+opens a form that takes no anonymous answers sees a notice and a disabled
+Submit up front. Anonymous answers are rate-limited.
 
 **A reload does not cost you the work.** While you edit a form's definition, every
 change is also kept as a draft in this browser (about half a second after you stop
@@ -1060,8 +1101,8 @@ work continues; come back and read on from where it stopped.
 ## 12. Integration for external tools (MCP)
 
 The `/mcp` endpoint with a personal access token (`orbia_pat_…`), scopes
-`read` and `write`. 52 tools: listing spaces and trees, reading a page,
-search (plus `search` and `fetch` for ChatGPT deep research), creating and updating pages, resolving a Folio link, backlinks
+`read` and `write`. Tools: listing and creating spaces, listing trees, reading, creating, updating, moving, renaming and deleting pages,
+search (plus `search` and `fetch` for ChatGPT deep research), resolving an Orbia link, backlinks
 with context, a page's metadata (outline, tags, properties, links), a space's
 unresolved links and orphan pages, the link graph of a space or a page's neighbourhood, the rows of an Obsidian base (and creating or replacing one), publishing an interactive artifact, listing a space's templates and creating pages from them or saving a page as a template, checking a page against the space's writing rules, a space's tags and property keys, renaming a tag across a space, setting a page's properties, history and reading a page at a given
 commit, working with whiteboards (and converting an Obsidian canvas into one), a full set of operations on data tables (rows, columns, views), and building forms with the table their answers go to.
@@ -1115,7 +1156,10 @@ See [INSTALL](INSTALL.md).
   Every replace is a commit of its own, an "Undo" toast restores the previous
   version, and the history panel restores any older one.
 - **Export**: `md`, `pdf`, `docx`, `yaml`, print, and a zip of the whole
-  space. Export with child pages and custom page headers and footers for a
+  space. The space zip is for a space administrator only (an instance
+  administrator first gives themselves access to the space, which is audited);
+  it leaves out pages the exporter cannot read, and every export is written to
+  the access log as `space.export`. Export with child pages and custom page headers and footers for a
   space are supported (set on the **PDF** tab of the space's Site & PDF
   settings, see section 7). If an export had to be cut by size, the response
   headers say so.

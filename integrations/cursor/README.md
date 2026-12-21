@@ -44,9 +44,9 @@ console.log("cursor://anysphere.cursor-deeplink/mcp/install?name=folio&config=" 
 
 Open the printed link (or put it behind a button in your team docs). Cursor shows the server for you to confirm, and you still need `ORBIA_TOKEN` in the environment. Whether the link keeps `${env:...}` untouched until run time is not documented by Cursor. If it misbehaves, copy `.cursor/mcp.json` by hand.
 
-## Try it on the public demo
+## No public demo
 
-The demo does not issue personal tokens. Cursor's docs describe OAuth for remote MCP servers, so you can add `https://demo.foliowiki.online/mcp` without a header and sign in as Sam. This route has not been run against Folio yet. The demo login is shared and its data resets every 24 hours: do not connect an agent that has a shell or your own keys, and do not enter personal data.
+Orbia does not publish a public demo. <https://demo.foliowiki.online> is the upstream Folio demo, not this project. Connect Cursor to your own Orbia.
 
 ## Safety
 

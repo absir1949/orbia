@@ -21,6 +21,7 @@ import type { PendingAssistantAsk } from './AssistantHost';
 import { AssistantFeedbackButtons, useAssistantFeedback } from './AssistantFeedback';
 import { AssistantSurveyCard } from './AssistantSurvey';
 import { useAssistantWarm } from './useAssistantWarm';
+import { localJournalDate } from '@shared/journal';
 import '../i18n/register';
 
 export interface AssistantPanelProps {
@@ -204,6 +205,7 @@ export function AssistantPanel({ open, onClose, pendingAsk = null, onAskHandled 
         conversationId: activeConversationId,
         startNew: false,
         currentPath,
+        localDate: localJournalDate(),
         space,
         pageId: pageId ?? null,
       });

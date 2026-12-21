@@ -1,7 +1,7 @@
 captainVersion: 4
 services:
     $$cap_appname:
-        image: ghcr.io/evergreen-it-dev/folio:$$cap_folio_version
+        image: ghcr.io/absir1949/orbia:$$cap_folio_version
         environment:
             NODE_ENV: production
             PORT: 4870
@@ -42,9 +42,9 @@ services:
 caproverOneClickApp:
     variables:
         - id: $$cap_folio_version
-          label: Folio version
-          defaultValue: v0.4.6
-          description: Image tag. Pinned to a release so the app changes only when you choose. Tags https://github.com/evergreen-it-dev/folio/pkgs/container/folio
+          label: Image tag
+          defaultValue: latest
+          description: Tag on ghcr.io/absir1949/orbia. latest moves when a publish marks it. A vX.Y.Z tag exists only after that release tag is pushed. https://github.com/absir1949/orbia/pkgs/container/orbia
           validRegex: /^([^\s^\/])+$/
         - id: $$cap_db_password
           label: Database password
@@ -52,7 +52,7 @@ caproverOneClickApp:
           description: Password of the PostgreSQL user. Generated for you. It is applied when the database is first created.
           validRegex: /^[0-9a-f]{20,}$/
         - id: $$cap_folio_secret
-          label: Folio secret
+          label: Orbia secret
           defaultValue: $$cap_gen_random_hex(32)
           description: Encrypts saved Git tokens and personal AI keys. Generated for you. Never change it afterwards.
           validRegex: /^[0-9a-f]{32,}$/
@@ -69,18 +69,18 @@ caproverOneClickApp:
           description: Shared key for the AI assistant. Without it each person adds their own key.
     instructions:
         start: |-
-            Folio is a git-native collaborative wiki: pages are plain files in a Git repository, edited together in real time.
-            This installs Folio with its own PostgreSQL and Redis and one persistent volume.
+            Orbia is a git-native collaborative wiki: pages are plain files in a Git repository, edited together in real time.
+            This installs Orbia with its own PostgreSQL and Redis and one persistent volume.
             It needs about 2 GB of RAM on the CapRover server.
         end: |-
-            Folio is deployed as $$cap_appname.
+            Orbia is deployed as $$cap_appname.
 
             IMPORTANT:
             1. It takes about a minute to start. Until then you may see a 502 page.
-            2. Open the app's page in CapRover and enable HTTPS, then change the PUBLIC_URL environment variable to the https:// address and save. Folio builds invitation links from it, and signing in over HTTPS needs it.
+            2. Open the app's page in CapRover and enable HTTPS, then change the PUBLIC_URL environment variable to the https:// address and save. Orbia builds invitation links from it, and signing in over HTTPS needs it.
             3. Open the address; the first account you create is the administrator.
             4. Websocket support is switched on for the app (real-time editing needs it).
-    displayName: Folio Wiki
+    displayName: Orbia
     isOfficial: false
     description: Git-native collaborative wiki with a built-in AI assistant, real-time editing, access rights, history and an MCP server for AI agents.
-    documentation: https://github.com/evergreen-it-dev/folio/blob/main/docs/INSTALL.md
+    documentation: https://github.com/absir1949/orbia/blob/main/docs/INSTALL.md

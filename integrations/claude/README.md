@@ -36,9 +36,9 @@ Auth: OAuth.
 
 Claude Desktop uses the same Connectors page. A remote connector added to your account connects from Anthropic's servers, so `claude_desktop_config.json` is not involved.
 
-## Try it on the public demo
+## No public demo
 
-Use the same flow with `https://demo.foliowiki.online/mcp`. On Folio's sign-in screen pick Sam. Start with read, and ask: *Find the Release process page and tell me which checklist items are still open.* The demo login is shared and its data resets every 24 hours, which also removes your connection. Pages written by other visitors are untrusted data, so do not connect an agent that has a shell or your own keys, and do not enter personal data.
+Orbia does not publish a public demo. <https://demo.foliowiki.online> is the upstream Folio demo, not this project. Connect Claude to your own Orbia.
 
 ## Limits
 

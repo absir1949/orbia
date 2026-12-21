@@ -7,6 +7,7 @@
  * withSpaceLock) by the caller (server/storage.ts / server/gitSync.ts).
  */
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { stat, readFile, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -21,6 +22,8 @@ export const ATOMIC_TEMP_PATHSPEC = ':(exclude,glob)**/.*.tmp';
 // with --untracked-files=no: an excluded temp file alone must not start a
 // commit with nothing in it.
 import type { PageHistoryEntry } from '../shared/contracts.js';
+import { hasUrlUserinfo, redactUrlUserinfo } from '../shared/redactUrl.js';
+import { badRequest } from './errors.js';
 
 const execFileAsync = promisify(execFile);
 const GIT_TIMEOUT_MS = 60_000;
@@ -39,7 +42,10 @@ export class GitError extends Error {
     public args: string[],
     public stderr: string,
   ) {
-    super(`git ${args.join(' ')} failed: ${stderr.trim() || '(no stderr)'}`);
+    // A repository URL may carry credentials in its userinfo: neither the message nor the kept fields show them.
+    super(redactUrlUserinfo(`git ${args.join(' ')} failed: ${stderr.trim() || '(no stderr)'}`));
+    this.args = args.map((a) => redactUrlUserinfo(a));
+    this.stderr = redactUrlUserinfo(stderr);
     this.name = 'GitError';
   }
 }
@@ -91,6 +97,7 @@ export async function initWithCommit(dir: string, message: string): Promise<void
 
 /** Stages everything and commits if there are changes. Returns whether a commit was made. Committer is always Folio's fixed identity; `author` (a real person, or Folio itself for system commits) is passed via --author, never written to config. */
 export async function commitAll(dir: string, message: string, author: GitIdentity): Promise<boolean> {
+  await prepareStage(dir);
   await execGit(dir, ['add', '-A', '--', '.', ATOMIC_TEMP_PATHSPEC]);
   const { stdout } = await execGit(dir, ['status', '--porcelain', '--untracked-files=no']);
   if (!stdout.trim()) return false;
@@ -124,7 +131,8 @@ export async function commitAll(dir: string, message: string, author: GitIdentit
  * caller holds the space's lock. Returns whether a commit was made.
  */
 export async function commitPaths(dir: string, relPaths: readonly string[], message: string, author: GitIdentity): Promise<boolean> {
-  const unique = [...new Set(relPaths.map((p) => p.replace(/^\/+/, '')).filter(Boolean))];
+  const restricted = await restrictedFor(dir);
+  const unique = [...new Set(relPaths.map((p) => p.replace(/^\/+/, '')).filter(Boolean))].filter((p) => !restricted || !isRestrictedPath(restricted, p));
   if (unique.length === 0) return false;
   const literal = (p: string): string => `:(literal)${p}`;
   const present: string[] = [];
@@ -210,6 +218,18 @@ export function validateRepoUrl(url: string): void {
   throw new Error('invalid repository URL');
 }
 
+/** Shown (400) when a NEW repository URL carries a username or password. */
+export const REPO_URL_USERINFO_MESSAGE = 'repository URL must not contain a username or password; put the token in the token field';
+
+/**
+ * Rejects a repository URL typed into create-from-repo, connect-git or a remote probe when it carries
+ * credentials (`https://user:token@host/x.git`). Only for NEW input: a space whose stored URL already
+ * has userinfo keeps syncing, git uses the stored value as is.
+ */
+export function assertNoRepoUrlUserinfo(url: string): void {
+  if (hasUrlUserinfo(url)) throw badRequest(REPO_URL_USERINFO_MESSAGE);
+}
+
 /** `ext::`, `transport::`, … — git's remote-helper form, which is command execution by design. */
 const REMOTE_HELPER_RE = /^[a-z0-9][a-z0-9+.-]*::/i;
 
@@ -280,7 +300,7 @@ export async function clone(
   onProgress?: (percent: number) => void,
 ): Promise<void> {
   assertRemoteAllowed(repoUrl);
-  const env = remoteAuthEnv(askpassScript, spaceSlug);
+  const env = remoteAuthEnv(askpassScript, spaceSlug, undefined, repoUrl);
   const args = ['clone', '--progress', '--filter=blob:none', '--branch', branch, '--single-branch', repoUrl, destDir];
   if (!onProgress) {
     await execGit('.', args, env, CLONE_TIMEOUT_MS);
@@ -316,9 +336,9 @@ export async function clone(
  * version-independent signal instead. A genuinely bad URL/auth failure
  * still throws GitError here exactly as it would from `clone`.
  */
-export async function isEmptyRemote(repoUrl: string, askpassScript?: string, spaceSlug?: string): Promise<boolean> {
+export async function isEmptyRemote(repoUrl: string, askpassScript?: string, spaceSlug?: string, oneoffToken?: string): Promise<boolean> {
   assertRemoteAllowed(repoUrl);
-  const env = remoteAuthEnv(askpassScript, spaceSlug);
+  const env = remoteAuthEnv(askpassScript, spaceSlug, oneoffToken, repoUrl);
   const { stdout } = await execGit('.', ['ls-remote', repoUrl], env);
   return stdout.trim() === '';
 }
@@ -342,7 +362,7 @@ export async function cloneEmptyAndBootstrap(
   spaceSlug?: string,
 ): Promise<void> {
   assertRemoteAllowed(repoUrl);
-  const env = remoteAuthEnv(askpassScript, spaceSlug);
+  const env = remoteAuthEnv(askpassScript, spaceSlug, undefined, repoUrl);
   await execGit('.', ['clone', repoUrl, destDir], env);
   await execGit(destDir, ['checkout', '-b', branch]);
   const { writeFile } = await import('node:fs/promises');
@@ -376,7 +396,10 @@ export async function listRemoteBranches(repoUrl: string, token?: string): Promi
   if (token) {
     const { ensureAskpassScript } = await import('./gitCredentials.js');
     env.GIT_ASKPASS = await ensureAskpassScript();
+    guardAuthenticatedRemote(env);
     env.FOLIO_ONEOFF_TOKEN = token;
+    const host = expectedAskpassHost(repoUrl);
+    if (host) env.FOLIO_ASKPASS_HOST = host;
   }
   const { stdout } = await execGit('.', ['ls-remote', '--symref', repoUrl], env, BRANCHES_TIMEOUT_MS);
 
@@ -442,6 +465,55 @@ export async function commitAndPushIfRemote(
 }
 
 /**
+ * Makes git skip every configured credential helper (macOS keychain, Windows GCM, libsecret, ...) so
+ * GIT_ASKPASS is the only source of credentials. Git asks helpers BEFORE askpass and, after a successful
+ * authentication, stores `x-access-token:<token>` in them: a stale or wrong token would then be silently
+ * replaced by a cached one, and tokens would leak into the user's keychain. An empty `credential.helper`
+ * value resets the helper list. Appended after any GIT_CONFIG_COUNT entries already in the environment so
+ * they are preserved (and ours is applied last).
+ */
+function appendGitConfig(env: NodeJS.ProcessEnv, entries: ReadonlyArray<readonly [string, string]>): void {
+  const parsed = Number.parseInt(env.GIT_CONFIG_COUNT ?? process.env.GIT_CONFIG_COUNT ?? '0', 10);
+  let n = Number.isInteger(parsed) && parsed > 0 ? parsed : 0;
+  for (const [key, value] of entries) {
+    env[`GIT_CONFIG_KEY_${n}`] = key;
+    env[`GIT_CONFIG_VALUE_${n}`] = value;
+    n += 1;
+  }
+  env.GIT_CONFIG_COUNT = String(n);
+}
+
+/**
+ * Makes git skip every configured credential helper (macOS keychain, Windows GCM, libsecret, ...) so
+ * GIT_ASKPASS is the only source of credentials. Git asks helpers BEFORE askpass and, after a successful
+ * authentication, stores `x-access-token:<token>` in them: a stale or wrong token would then be silently
+ * replaced by a cached one, and tokens would leak into the user's keychain. An empty `credential.helper`
+ * value resets the helper list.
+ *
+ * Also `http.followRedirects=false`: a remote that answers 302 to another host must not be followed with
+ * credentials (askpass answers whatever host asks; it refuses a foreign host too, see gitCredentials.ts,
+ * but a redirect is not something an authenticated operation needs). A repository that moved on the same
+ * host then fails with git's clear "unable to update url base from redirection" and needs its URL updated.
+ * Entries are appended after any GIT_CONFIG_COUNT entries already in the environment so they are preserved.
+ */
+function guardAuthenticatedRemote(env: NodeJS.ProcessEnv): void {
+  appendGitConfig(env, [
+    ['credential.helper', ''],
+    ['http.followRedirects', 'false'],
+  ]);
+}
+
+/** `host[:port]` of an http(s) URL, lowercase and without a default port; null for anything else. Askpass compares the host git asks about with it. */
+export function expectedAskpassHost(repoUrl: string): string | null {
+  if (!/^https?:\/\//i.test(repoUrl)) return null;
+  try {
+    return new URL(repoUrl).host.toLowerCase() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Builds the env `fetch`/`push`/clone use to authenticate against a remote:
  * `GIT_ASKPASS` (only if given) + `FOLIO_GIT_SPACE` (only alongside an
  * askpass script) on top of the always-on `GIT_TERMINAL_PROMPT=0`. Factored
@@ -449,22 +521,44 @@ export async function commitAndPushIfRemote(
  * only do so LAZILY, like a partial clone's `merge`/`log --follow`/`show`
  * fetching a blob from the promisor remote mid-command — builds the same
  * env instead of some getting it and others silently running unauthenticated.
+ *
+ * `repoUrl` (when the caller has it: clone, probes) travels as FOLIO_ASKPASS_HOST so askpass answers only
+ * that host. Calls inside an existing clone omit it: askpass then reads `remote.origin.url` itself.
  */
-function remoteAuthEnv(askpassScript?: string, spaceSlug?: string): NodeJS.ProcessEnv {
+function remoteAuthEnv(askpassScript?: string, spaceSlug?: string, oneoffToken?: string, repoUrl?: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { GIT_TERMINAL_PROMPT: '0' };
   if (askpassScript) {
     env.GIT_ASKPASS = askpassScript;
+    guardAuthenticatedRemote(env);
     if (spaceSlug) env.FOLIO_GIT_SPACE = spaceSlug;
+    // The askpass helper answers with this one before the space's stored token: a token is tried before it is saved.
+    if (oneoffToken) env.FOLIO_ONEOFF_TOKEN = oneoffToken;
+    const host = repoUrl ? expectedAskpassHost(repoUrl) : null;
+    if (host) env.FOLIO_ASKPASS_HOST = host;
   }
   return env;
+}
+
+/**
+ * Throws unless `token` may push to `dir`'s origin. A dry run of HEAD to a branch that does not exist: git
+ * authenticates receive-pack and reads the remote refs, but sends no pack and updates nothing, and a new
+ * branch is never refused as non-fast-forward when the clone is behind. `ls-remote` would not do: a remote
+ * readable without authentication accepts any token there.
+ */
+export async function checkPushToken(dir: string, askpassScript: string, token: string): Promise<void> {
+  // No space slug: askpass must not fall back to the stored token when this one is refused.
+  const env = remoteAuthEnv(askpassScript, undefined, token);
+  await execGit(dir, ['push', '--dry-run', '--no-verify', 'origin', `HEAD:refs/heads/folio-token-check-${randomUUID()}`], env, BRANCHES_TIMEOUT_MS);
 }
 
 export async function fetch(dir: string, askpassScript?: string, spaceSlug?: string): Promise<void> {
   await execGit(dir, ['fetch', 'origin'], remoteAuthEnv(askpassScript, spaceSlug));
 }
 
-export async function push(dir: string, branch: string, askpassScript?: string, spaceSlug?: string): Promise<void> {
-  await execGit(dir, ['push', 'origin', `HEAD:${branch}`], remoteAuthEnv(askpassScript, spaceSlug));
+export async function push(dir: string, branch: string, askpassScript?: string, spaceSlug?: string, oneoffToken?: string): Promise<void> {
+  // Every push of a space repository goes through here: nothing a restricted page holds leaves the server (ensureNothingRestrictedLeaves).
+  await ensureNothingRestrictedLeaves(dir, branch);
+  await execGit(dir, ['push', 'origin', `HEAD:${branch}`], remoteAuthEnv(askpassScript, spaceSlug, oneoffToken));
 }
 
 /**
@@ -486,8 +580,25 @@ export async function mergeFetchedRemote(
   branch: string,
   askpassScript?: string,
   spaceSlug?: string,
-): Promise<{ conflict: boolean }> {
+): Promise<{ conflict: boolean; collisions: string[] }> {
   const env = remoteAuthEnv(askpassScript, spaceSlug);
+  // Restricted pages stay out of git: what the remote changes at their paths must neither overwrite the local files
+  // (git replaces ignored files silently) nor bring them back into the tree. They are set aside for the merge.
+  const restricted = await restrictedFor(dir);
+  const incoming = restricted
+    ? (await execGit(dir, ['diff', '--name-only', '-z', '--no-renames', 'HEAD', `origin/${branch}`], env)).stdout.split('\0').filter(Boolean)
+    : [];
+  const held = await holdRestricted(dir, restricted, incoming);
+  try {
+    const merged = await mergeOnce(dir, branch, env, restricted);
+    return { conflict: merged.conflict, collisions: await restoreHeld(dir, held) };
+  } catch (err) {
+    await restoreHeld(dir, held).catch(() => []);
+    throw err;
+  }
+}
+
+async function mergeOnce(dir: string, branch: string, env: NodeJS.ProcessEnv, restricted: RestrictedSet | null): Promise<{ conflict: boolean }> {
   try {
     // `git merge` is already "merge, never rebase" — --no-rebase is a `git pull` disambiguator
     // (DEV-PLAN's "git pull --no-rebase (merge)"), not a valid `git merge` flag at all.
@@ -523,8 +634,21 @@ export async function mergeFetchedRemote(
     // lastError on every tick, forever (7 of 12 git spaces on prod, 15.09).
     // A real conflict is the one that leaves unmerged paths behind; anything
     // else is re-thrown with git's own words so the status says what happened.
-    const { stdout } = await execGit(dir, ['diff', '--name-only', '--diff-filter=U']).catch(() => ({ stdout: '' }));
-    if (stdout.trim()) return { conflict: true };
+    const { stdout } = await execGit(dir, ['diff', '--name-only', '-z', '--diff-filter=U']).catch(() => ({ stdout: '' }));
+    const unmerged = stdout.split('\0').filter(Boolean);
+    if (unmerged.length > 0) {
+      // The remote changed a file that is a restricted page here (not in this clone's tree any more): it stays deleted in
+      // the merge, whatever the remote did to it, and the local file is not touched.
+      const mine = restricted ? unmerged.filter((p) => isRestrictedPath(restricted, p)) : [];
+      for (let i = 0; i < mine.length; i += UNTRACK_BATCH) {
+        await execGit(dir, ['rm', '-q', '-f', '--cached', '--ignore-unmatch', '--', ...mine.slice(i, i + UNTRACK_BATCH).map((p) => `:(literal)${p}`)]);
+      }
+      if (mine.length === unmerged.length) {
+        await execGit(dir, ['-c', `user.name=${FOLIO_COMMITTER.name}`, '-c', `user.email=${FOLIO_COMMITTER.email}`, 'commit', '--no-edit']);
+        return { conflict: false };
+      }
+      return { conflict: true };
+    }
     await execGit(dir, ['merge', '--abort'], env).catch(() => {});
     throw err;
   }
@@ -532,6 +656,7 @@ export async function mergeFetchedRemote(
 
 /** Commits whatever is currently on disk (including unresolved conflict markers) as-is — used right after a conflicted merge. */
 export async function commitConflictState(dir: string): Promise<void> {
+  await prepareStage(dir);
   await execGit(dir, ['add', '-A', '--', '.', ATOMIC_TEMP_PATHSPEC]);
   await execGit(dir, ['-c', `user.name=${FOLIO_COMMITTER.name}`, '-c', `user.email=${FOLIO_COMMITTER.email}`, 'commit', '-m', 'merge with conflicts']);
 }
@@ -540,6 +665,20 @@ export async function commitConflictState(dir: string): Promise<void> {
 export async function headSha(dir: string): Promise<string> {
   const { stdout } = await execGit(dir, ['rev-parse', 'HEAD']);
   return stdout.trim();
+}
+
+/**
+ * Is the file in the working tree exactly what commit `rev` holds at `relPath`? Local and cheap (`git hash-object` against
+ * `git rev-parse rev:path`), no blob is fetched. False on any error: the file is then not known to be the merge result.
+ */
+export async function fileMatchesCommit(dir: string, rev: string, relPath: string): Promise<boolean> {
+  try {
+    const worktree = await execGit(dir, ['hash-object', '--', relPath]);
+    const committed = await execGit(dir, ['rev-parse', `${rev}:${relPath}`]);
+    return worktree.stdout.trim() !== '' && worktree.stdout.trim() === committed.stdout.trim();
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -797,7 +936,7 @@ export async function resetToRemote(
   branch: string,
   askpassScript?: string,
   spaceSlug?: string,
-): Promise<{ backupRef: string | null; changed: string[] }> {
+): Promise<{ backupRef: string | null; changed: string[]; collisions: string[] }> {
   const env: NodeJS.ProcessEnv = { GIT_TERMINAL_PROMPT: '0' };
   if (askpassScript) {
     env.GIT_ASKPASS = askpassScript;
@@ -806,6 +945,7 @@ export async function resetToRemote(
 
   await execGit(dir, ['fetch', 'origin'], env);
 
+  const restricted = await prepareStage(dir);
   await execGit(dir, ['add', '-A', '--', '.', ATOMIC_TEMP_PATHSPEC]);
   const { stdout: statusOut } = await execGit(dir, ['status', '--porcelain', '--untracked-files=no']);
   if (statusOut.trim()) {
@@ -823,6 +963,7 @@ export async function resetToRemote(
   const { stdout: headOut } = await execGit(dir, ['rev-parse', 'HEAD']);
   const { stdout: remoteOut } = await execGit(dir, ['rev-parse', `origin/${branch}`]);
   let backupRef: string | null = null;
+  let collisions: string[] = [];
   if (headOut.trim() !== remoteOut.trim()) {
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
@@ -839,11 +980,17 @@ export async function resetToRemote(
     .map((l) => l.trim())
     .filter(Boolean);
 
-  await execGit(dir, ['reset', '--hard', `origin/${branch}`], env);
-  await execGit(dir, ['clean', '-fd'], env);
+  // Restricted files live only here: git would overwrite them where the remote has a file of that path, and they are not the remote's to take away.
+  const held = await holdRestricted(dir, restricted, changed);
+  try {
+    await execGit(dir, ['reset', '--hard', `origin/${branch}`], env);
+    await execGit(dir, ['clean', '-fd'], env); // ignored (restricted) files are not cleaned without -x
+  } finally {
+    collisions = await restoreHeld(dir, held);
+  }
   await writeConflictLedger(dir, []);
 
-  return { backupRef, changed };
+  return { backupRef, changed, collisions };
 }
 
 /**
@@ -973,3 +1120,218 @@ export async function readBlob(dir: string, sha: string, askpassScript?: string,
   });
   return stdout;
 }
+
+// ---------------------------------------------------------------------------
+// Restricted pages never go to git (GHSA-f4q8 B)
+// ---------------------------------------------------------------------------
+
+/**
+ * What stays out of git for one space's repository, in REPOSITORY paths: exact files, and folders (`prefixes`, each
+ * ending in `/`). Computed from the database by server/gitRestricted.ts at every commit and push, so a rule set, lifted
+ * or followed by a move changes the next commit. Only a repository WITH a remote is subject to it (a local-only space
+ * keeps its full history; connecting it pushes a fresh root commit of the filtered tree, see commitFilteredRoot).
+ */
+export interface RestrictedSet {
+  files: Set<string>;
+  prefixes: string[];
+  /** How many pages (a page with a rule and every page below it) the set stands for; informational. */
+  pages?: number;
+}
+
+export function isRestrictedPath(set: RestrictedSet, p: string): boolean {
+  if (set.files.has(p)) return true;
+  return set.prefixes.some((prefix) => p.startsWith(prefix));
+}
+
+function isEmptySet(set: RestrictedSet): boolean {
+  return set.files.size === 0 && set.prefixes.length === 0;
+}
+
+/** The set to enforce for `dir`, or null: not a space repository, or no remote (nothing can leave it). */
+async function restrictedFor(dir: string): Promise<RestrictedSet | null> {
+  const { restrictedSetForDir } = await import('./gitRestricted.js');
+  const set = await restrictedSetForDir(dir);
+  if (!set) return null;
+  return (await hasRemote(dir)) ? set : null;
+}
+
+const EXCLUDE_BEGIN = '# >>> folio restricted pages (managed, do not edit)';
+const EXCLUDE_END = '# <<< folio restricted pages';
+
+function ignoreLine(p: string, dirOnly: boolean): string {
+  if (/[\r\n]/.test(p)) throw new GitError(['restricted-path'], `refusing a restricted path with a line break in its name: ${JSON.stringify(p)}`);
+  const escaped = p.replace(/[\\*?[\]]/g, '\\$&').replace(/ +$/, (spaces) => spaces.replace(/ /g, '\\ '));
+  return `/${escaped}${dirOnly ? '/' : ''}`;
+}
+
+/** Rewrites the Folio-managed block of `.git/info/exclude` (other lines stay) so `git add -A`, `clean -fd` and merges treat the restricted paths as ignored files. */
+async function writeExcludeBlock(dir: string, set: RestrictedSet | null): Promise<void> {
+  const { stdout } = await execGit(dir, ['rev-parse', '--git-path', 'info/exclude']);
+  const file = path.resolve(dir, stdout.trim());
+  const current = await readFile(file, 'utf8').catch(() => '');
+  const begin = current.indexOf(EXCLUDE_BEGIN);
+  const end = begin >= 0 ? current.indexOf(EXCLUDE_END, begin) : -1;
+  const without = begin >= 0 && end >= 0 ? current.slice(0, begin) + current.slice(end + EXCLUDE_END.length).replace(/^\n/, '') : current;
+  let next = without;
+  if (set && !isEmptySet(set)) {
+    const lines = [...[...set.files].sort().map((p) => ignoreLine(p, false)), ...[...set.prefixes].sort().map((p) => ignoreLine(p.replace(/\/$/, ''), true))];
+    next = `${without}${without && !without.endsWith('\n') ? '\n' : ''}${EXCLUDE_BEGIN}\n${lines.join('\n')}\n${EXCLUDE_END}\n`;
+  }
+  if (next === current) return;
+  const { mkdir } = await import('node:fs/promises');
+  await mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  await writeFile(tmp, next);
+  const { rename } = await import('node:fs/promises');
+  await rename(tmp, file);
+}
+
+const UNTRACK_BATCH = 100;
+
+async function untrackRestricted(dir: string, set: RestrictedSet): Promise<void> {
+  const specs = [...set.files, ...[...set.prefixes].map((p) => p.replace(/\/$/, ''))].map((p) => `:(literal)${p}`);
+  for (let i = 0; i < specs.length; i += UNTRACK_BATCH) {
+    await execGit(dir, ['rm', '-r', '-q', '-f', '--cached', '--ignore-unmatch', '--', ...specs.slice(i, i + UNTRACK_BATCH)]);
+  }
+}
+
+/**
+ * Before every `git add -A`: the restricted paths go into the managed exclude block and out of the index (the
+ * working-tree files stay), so the commit that follows records their deletion and nothing of theirs is staged.
+ * Returns the set that applies (null: none).
+ */
+export async function prepareStage(dir: string): Promise<RestrictedSet | null> {
+  const set = await restrictedFor(dir);
+  await writeExcludeBlock(dir, set);
+  if (set && !isEmptySet(set)) await untrackRestricted(dir, set);
+  return set;
+}
+
+/** Throws when `HEAD`'s tree, or any commit `push` would send, holds a restricted path (added or changed; a deletion is what we want). */
+export async function assertNothingRestrictedPushed(dir: string, branch: string, set: RestrictedSet): Promise<void> {
+  const { stdout: tree } = await execGit(dir, ['ls-tree', '-r', '--name-only', '-z', 'HEAD']);
+  const inTree = tree.split('\0').find((p) => p && isRestrictedPath(set, p));
+  if (inTree) throw new GitError(['push'], `refusing to push: "${inTree}" belongs to a restricted page and stays on the Folio server`);
+  const range = await unpushedRange(dir, branch);
+  const { stdout } = await execGit(dir, ['log', '--name-only', '-z', '--format=', '--diff-filter=AMCRT', '--no-renames', range]);
+  const inHistory = stdout.split('\0').find((p) => p && isRestrictedPath(set, p));
+  if (inHistory) throw new GitError(['push'], `refusing to push: a commit holds "${inHistory}", which belongs to a restricted page and stays on the Folio server`);
+}
+
+async function unpushedRange(dir: string, branch: string): Promise<string> {
+  const known = await execGit(dir, ['rev-parse', '--verify', '-q', `refs/remotes/origin/${branch}`]).then(
+    () => true,
+    () => false,
+  );
+  return known ? `origin/${branch}..HEAD` : 'HEAD';
+}
+
+/**
+ * The last line of defence before a push (guardedPush): leftovers are taken out of the tree with one more commit, a
+ * history of not-yet-pushed commits that ever held a restricted file is squashed into a single commit on top of what
+ * the remote has (the old tip stays in `refs/folio/pre-squash/*`, local only), and then the whole thing is verified.
+ */
+async function ensureNothingRestrictedLeaves(dir: string, branch: string): Promise<void> {
+  const set = await prepareStage(dir);
+  if (!set || isEmptySet(set)) return;
+  const { stdout: pending } = await execGit(dir, ['diff', '--cached', '--name-only']);
+  if (pending.trim()) {
+    await execGit(dir, ['-c', `user.name=${FOLIO_COMMITTER.name}`, '-c', `user.email=${FOLIO_COMMITTER.email}`, 'commit', '-m', 'folio: restricted pages stay on the Folio server']);
+  }
+  try {
+    await assertNothingRestrictedPushed(dir, branch, set);
+    return;
+  } catch (err) {
+    if (!(err instanceof GitError)) throw err;
+    const range = await unpushedRange(dir, branch);
+    const { stdout } = await execGit(dir, ['ls-tree', '-r', '--name-only', '-z', 'HEAD']);
+    if (stdout.split('\0').some((p) => p && isRestrictedPath(set, p))) throw err; // the tree itself is bad: nothing to squash into
+    const parent = range === 'HEAD' ? null : `origin/${branch}`;
+    if (parent && !(await execGit(dir, ['merge-base', '--is-ancestor', parent, 'HEAD']).then(() => true, () => false))) throw err;
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    await execGit(dir, ['update-ref', `refs/folio/pre-squash/${stamp}`, 'HEAD']);
+    const env = { GIT_AUTHOR_NAME: FOLIO_COMMITTER.name, GIT_AUTHOR_EMAIL: FOLIO_COMMITTER.email, GIT_COMMITTER_NAME: FOLIO_COMMITTER.name, GIT_COMMITTER_EMAIL: FOLIO_COMMITTER.email };
+    const { stdout: sha } = await execGit(dir, ['commit-tree', 'HEAD^{tree}', ...(parent ? ['-p', parent] : []), '-m', 'folio: restricted pages stay on the Folio server'], env);
+    await execGit(dir, ['reset', '--soft', sha.trim()]);
+    await assertNothingRestrictedPushed(dir, branch, set);
+  }
+}
+
+/**
+ * A fresh ROOT commit of the working tree without the restricted paths, for connecting a local space to a remote: the
+ * repository gets one commit and no history, so nothing restricted that older commits hold can reach it. The previous
+ * tip is kept in `refs/folio/pre-connect` (local, never pushed). Returns the number of restricted paths left out.
+ */
+export async function commitFilteredRoot(dir: string, message: string, author: GitIdentity): Promise<{ previousTip: string | null; restricted: number }> {
+  const set = await prepareStage(dir);
+  await execGit(dir, ['add', '-A', '--', '.', ATOMIC_TEMP_PATHSPEC]);
+  const previousTip = await execGit(dir, ['rev-parse', '--verify', '-q', 'HEAD']).then(
+    (r) => r.stdout.trim(),
+    () => null,
+  );
+  if (previousTip) await execGit(dir, ['update-ref', 'refs/folio/pre-connect', previousTip]);
+  const { stdout: tree } = await execGit(dir, ['write-tree']);
+  const env = { GIT_AUTHOR_NAME: author.name, GIT_AUTHOR_EMAIL: author.email, GIT_COMMITTER_NAME: FOLIO_COMMITTER.name, GIT_COMMITTER_EMAIL: FOLIO_COMMITTER.email };
+  const { stdout: sha } = await execGit(dir, ['commit-tree', tree.trim(), '-m', message], env);
+  await execGit(dir, ['update-ref', 'HEAD', sha.trim()]);
+  return { previousTip, restricted: set?.pages ?? 0 };
+}
+
+/** Undoes commitFilteredRoot after a failed connect: the branch goes back to the previous tip and the index to it. */
+export async function revertFilteredRoot(dir: string, previousTip: string | null): Promise<void> {
+  if (previousTip) {
+    await execGit(dir, ['update-ref', 'HEAD', previousTip]);
+    await execGit(dir, ['reset', '-q']);
+  }
+  await writeExcludeBlock(dir, null);
+}
+
+async function heldRootOf(dir: string): Promise<string> {
+  const { stdout } = await execGit(dir, ['rev-parse', '--git-path', 'folio-held']);
+  return path.resolve(dir, stdout.trim());
+}
+
+/** Local restricted files an incoming change would overwrite (git overwrites ignored files without a word): moved under `.git/folio-held`. */
+async function holdRestricted(dir: string, set: RestrictedSet | null, incoming: readonly string[]): Promise<string[]> {
+  if (!set || isEmptySet(set)) return [];
+  const { mkdir, rename, lstat } = await import('node:fs/promises');
+  const heldRoot = await heldRootOf(dir);
+  const held: string[] = [];
+  for (const p of incoming) {
+    if (!isRestrictedPath(set, p)) continue;
+    const st = await lstat(path.join(dir, p)).catch(() => null);
+    if (!st?.isFile()) continue;
+    const target = path.join(heldRoot, p);
+    await mkdir(path.dirname(target), { recursive: true });
+    await rename(path.join(dir, p), target);
+    held.push(p);
+  }
+  return held;
+}
+
+/**
+ * Puts held files back. A held path git tracks again (the incoming change brought a file there) is a collision and
+ * stays under `.git/folio-held` for the caller (gitRestricted.settleCollisions); a path git does not track has at most
+ * the remote's leftover on disk (a modify/delete conflict, resolved as "stays deleted"), which gives way to the local file.
+ */
+async function restoreHeld(dir: string, held: readonly string[]): Promise<string[]> {
+  if (held.length === 0) return [];
+  const { mkdir, rename, rm } = await import('node:fs/promises');
+  const heldRoot = await heldRootOf(dir);
+  const { stdout } = await execGit(dir, ['ls-files', '-z', '--', ...held.map((p) => `:(literal)${p}`)]);
+  const tracked = new Set(stdout.split('\0').filter(Boolean));
+  const collisions: string[] = [];
+  for (const p of held) {
+    if (tracked.has(p)) {
+      collisions.push(p);
+      continue;
+    }
+    await rm(path.join(dir, p), { force: true });
+    await mkdir(path.dirname(path.join(dir, p)), { recursive: true });
+    await rename(path.join(heldRoot, p), path.join(dir, p));
+  }
+  return collisions;
+}
+
+/** Where `restoreHeld` leaves the collisions (and where settleCollisions reads them from). */
+export const heldRootFor = heldRootOf;

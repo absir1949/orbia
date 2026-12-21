@@ -7,14 +7,11 @@
  * through `applyPatch` below, and NOTHING ELSE in server/tables/routes.ts or
  * server/mcp.ts is allowed to call storage.writeTableDoc directly.
  *
- * Reads prefer the live collab snapshot when one exists
- * (`collab.getLiveTable`), falling back to the file otherwise
- * (`storage.readFreshTableDoc`) — the same "live room is the truth, else the
- * file is" shape a doc's own read path uses (collab.getLiveText). Writes
- * check `collab.isLiveTable` (not the coarser `isDocLive`): it additionally
- * confirms the room's table Y.Doc is fully seeded, which is exactly the
- * condition `collab.editTableDoc` itself requires before it will accept a
- * patch (it throws otherwise) — see its doc comment in collab.ts.
+ * Reads and the checks of a change use the state of an open room, and for a closed
+ * table compare the snapshot with the file (collab.readTableForService).
+ * Before a write, isLiveTable checks that the table is ready to be edited
+ * through editTableDoc. For a closed table applyPatch first recovers
+ * the unwritten changes.
  *
  * ## Integration with `collab.ts` (COLLAB-TABLES, landed)
  *
@@ -27,8 +24,9 @@
  * collab.ts). SERVER-TABLES (this file) owns the canonical declaration;
  * collab.ts's copy is expected to be kept in sync with it by hand.
  */
+import { withSpaceWrite } from '../spaceWrites.js';
 import fs from 'node:fs/promises';
-import { badRequest, notFound } from '../errors.js';
+import { badRequest, notFound, pageSaving } from '../errors.js';
 import * as storage from '../storage.js';
 import * as collab from '../collab.js';
 import { translitSlug } from '../translit.js';
@@ -49,6 +47,7 @@ import {
   generateRowId,
   gridToTableValues,
   inferColumns,
+  isKanbanGroupableColumn,
   isTableParseError,
   isTableYamlParseError,
   parseCsv,
@@ -148,18 +147,32 @@ export function applyTablePatch(doc: TableDoc, patch: TableDocPatch): TableDoc {
         delete values[patch.columnId];
         return { ...r, values };
       });
-      const views = doc.views.map((v) => ({
-        ...v,
-        columns: { ...v.columns, hidden: v.columns.hidden.filter((id) => id !== patch.columnId), order: v.columns.order.filter((id) => id !== patch.columnId) },
-        sort: v.sort.filter((s) => s.column !== patch.columnId),
-        filter: { ...v.filter, rules: v.filter.rules.filter((rule) => rule.column !== patch.columnId) },
-      }));
+      const views = doc.views.map((v) => {
+        const next: TableView = {
+          ...v,
+          columns: { ...v.columns, hidden: v.columns.hidden.filter((id) => id !== patch.columnId), order: v.columns.order.filter((id) => id !== patch.columnId) },
+          sort: v.sort.filter((s) => s.column !== patch.columnId),
+          filter: { ...v.filter, rules: v.filter.rules.filter((rule) => rule.column !== patch.columnId) },
+        };
+        if (next.groupBy === patch.columnId) delete next.groupBy;
+        return next;
+      });
       return { ...doc, columns, rows, views };
     }
     case 'addView':
       return { ...doc, views: [...doc.views, patch.view] };
     case 'updateView':
-      return { ...doc, views: doc.views.map((v) => (v.id === patch.viewId ? ({ ...v, ...patch.view, id: v.id } as TableView) : v)) };
+      return {
+        ...doc,
+        views: doc.views.map((v) => {
+          if (v.id !== patch.viewId) return v;
+          const next = { ...v, ...patch.view, id: v.id } as Record<string, unknown>;
+          for (const [k, val] of Object.entries(next)) {
+            if (val === undefined) delete next[k];
+          }
+          return next as TableView;
+        }),
+      };
     case 'deleteView':
       return { ...doc, views: doc.views.filter((v) => v.id !== patch.viewId) };
     case 'replaceAll':
@@ -187,18 +200,28 @@ export function applyTablePatch(doc: TableDoc, patch: TableDocPatch): TableDoc {
  * calls editTableDoc in a state where it's documented to throw.
  */
 async function applyPatch(pageId: string, patch: TableDocPatch): Promise<TableDoc> {
-  if (collab.isLiveTable(pageId)) {
-    return collab.editTableDoc(pageId, patch);
-  }
-  const current = await storage.readFreshTableDoc(pageId);
-  const next = applyTablePatch(current, patch);
-  await storage.writeTableDoc(pageId, next);
-  return next;
+  // A room opening or closing would write its state over a direct file write: wait for it, then look again.
+  if (!collab.isLiveTable(pageId)) await collab.roomSettled(pageId);
+  if (collab.isLiveTable(pageId)) return collab.editTableDoc(pageId, patch);
+  const { space } = await storage.requireEntry(pageId);
+  return withSpaceWrite(space, async () => {
+    // Recovery also reads the working tree and can reopen a room. Admit it before the first read.
+    const release = collab.isLiveTable(pageId) ? undefined : await collab.recoverClosedTable(pageId);
+    try {
+      if (collab.isLiveTable(pageId)) return await collab.editTableDoc(pageId, patch);
+      const { doc } = await storage.modifyClosedTable(pageId, (current) => {
+        if (collab.isDocLive(pageId)) throw pageSaving();
+        return applyTablePatch(current, patch);
+      });
+      return doc;
+    } finally {
+      await release?.();
+    }
+  });
 }
 
-/** Live room -> the CRDT is the truth (collab.getLiveTable); nothing live -> the file is. Same shape as a doc's own read path (collab.getLiveText / storage.readFreshDocBody). */
 async function loadDoc(pageId: string): Promise<TableDoc> {
-  return collab.getLiveTable(pageId) ?? (await storage.readFreshTableDoc(pageId));
+  return collab.readTableForService(pageId);
 }
 
 function findColumn(doc: TableDoc, columnId: string): TableColumn {
@@ -479,6 +502,24 @@ export async function deleteColumn(pageId: string, columnId: string): Promise<vo
 // ---------------------------------------------------------------------------
 
 export type NewViewInput = Omit<TableView, 'id'> & { id?: string };
+export type UpdateViewPatch = Partial<Omit<TableView, 'id' | 'groupBy'>> & { groupBy?: string | null };
+
+function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
+  const out = { ...obj };
+  for (const key of Object.keys(out)) {
+    if (out[key] === undefined) delete out[key];
+  }
+  return out;
+}
+
+function validateKanbanGroupColumn(columns: readonly TableColumn[], groupBy: string | undefined): void {
+  if (!groupBy) throw badRequest('groupBy is required for kanban layout');
+  const col = columns.find((c) => c.id === groupBy);
+  if (!col) throw badRequest(`unknown groupBy column "${groupBy}"`);
+  if (!isKanbanGroupableColumn(col)) {
+    throw badRequest(`column "${groupBy}" cannot be used for kanban groupBy (must be status or single select)`);
+  }
+}
 
 function viewIdFromName(name: string, existing: Set<string>): string {
   let base = translitSlug(name) || 'view';
@@ -492,18 +533,52 @@ function viewIdFromName(name: string, existing: Set<string>): string {
 export async function addView(pageId: string, input: NewViewInput): Promise<TableView> {
   const doc = await loadDoc(pageId);
   enforceHardLimit(checkViewCount(doc.views.length + 1));
+  const normalized: NewViewInput = { ...input };
+  if (normalized.layout === 'kanban') {
+    validateKanbanGroupColumn(doc.columns, normalized.groupBy);
+  } else {
+    if (normalized.groupBy !== undefined) throw badRequest('groupBy is only valid for kanban layout');
+    // Omit default table layout so untouched .table.md files get no extra keys.
+    delete normalized.layout;
+    delete normalized.groupBy;
+  }
   const existingIds = new Set(doc.views.map((v) => v.id));
-  const id = input.id && !existingIds.has(input.id) ? input.id : viewIdFromName(input.name, existingIds);
-  const view: TableView = { ...input, id };
+  const id = normalized.id && !existingIds.has(normalized.id) ? normalized.id : viewIdFromName(normalized.name, existingIds);
+  const view: TableView = stripUndefined({ ...normalized, id } as Record<string, unknown>) as TableView;
   await applyPatch(pageId, { type: 'addView', view });
   return view;
 }
 
-export async function updateView(pageId: string, viewId: string, patch: Partial<Omit<TableView, 'id'>>): Promise<TableView> {
+export async function updateView(pageId: string, viewId: string, patch: UpdateViewPatch): Promise<TableView> {
   const doc = await loadDoc(pageId);
   const oldView = findView(doc, viewId);
-  const newView: TableView = { ...oldView, ...patch, id: oldView.id };
-  await applyPatch(pageId, { type: 'updateView', viewId, view: patch });
+  const normalizedPatch: Partial<Omit<TableView, 'id'>> = { ...patch, groupBy: patch.groupBy ?? undefined };
+  if (!('groupBy' in patch)) delete normalizedPatch.groupBy;
+
+  if ('layout' in patch || 'groupBy' in patch) {
+    const clearingToTable = patch.layout === 'table' || ('layout' in patch && patch.layout === undefined);
+    const nextLayout = 'layout' in patch ? patch.layout : oldView.layout;
+    if (clearingToTable) {
+      if ('groupBy' in patch && patch.groupBy !== null && patch.groupBy !== undefined) {
+        throw badRequest('groupBy is only valid for kanban layout');
+      }
+      // Explicit undefined keys tell collab.ts applyViewFields to delete them from Y.Map.
+      normalizedPatch.layout = undefined;
+      normalizedPatch.groupBy = undefined;
+    } else if (nextLayout === 'kanban') {
+      const nextGroupBy = 'groupBy' in patch ? (patch.groupBy ?? undefined) : oldView.groupBy;
+      validateKanbanGroupColumn(doc.columns, nextGroupBy);
+      if ('groupBy' in patch) normalizedPatch.groupBy = nextGroupBy;
+    } else if ('groupBy' in patch) {
+      if (patch.groupBy !== null && patch.groupBy !== undefined) {
+        throw badRequest('groupBy is only valid for kanban layout');
+      }
+      normalizedPatch.groupBy = undefined;
+    }
+  }
+
+  const newView = stripUndefined({ ...oldView, ...normalizedPatch, id: oldView.id } as Record<string, unknown>) as TableView;
+  await applyPatch(pageId, { type: 'updateView', viewId, view: normalizedPatch });
   return newView;
 }
 

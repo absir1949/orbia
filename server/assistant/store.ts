@@ -344,20 +344,23 @@ function toMessageRow(row: RawMessageRow): AssistantMessageRow {
   };
 }
 
+/** Inserts a message. With `client` it joins the caller's transaction (the caller owns BEGIN/COMMIT); without, it is its own transaction. */
 export async function insertMessage(
   conversationId: string,
   role: 'user' | 'assistant',
   content: string,
   speakerAgentId?: string | null,
+  client?: PoolClient,
 ): Promise<AssistantMessageRow> {
-  return withTransaction(async (client) => {
-    const row = await client.query<RawMessageRow>(
+  const write = async (c: PoolClient): Promise<AssistantMessageRow> => {
+    const row = await c.query<RawMessageRow>(
       'INSERT INTO ai_messages (id, conversation_id, role, content, speaker_agent_id) VALUES ($1, $2, $3, $4, $5) RETURNING *',
       [randomUUID(), conversationId, role, content, speakerAgentId ?? null],
     );
-    await touchConversation(conversationId, client);
+    await touchConversation(conversationId, c);
     return toMessageRow(row.rows[0]!);
-  });
+  };
+  return client ? write(client) : withTransaction(write);
 }
 
 export async function listMessages(conversationId: string, limit = 80): Promise<AssistantMessageRow[]> {

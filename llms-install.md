@@ -41,7 +41,7 @@ This repository does not publish a public demo. Do not connect the agent to `dem
 
 ## 5. Check that it works
 
-1. In Cline's MCP Servers list, `orbia` should be connected with 52 tools.
+1. In Cline's MCP Servers list, `orbia` should be connected with 59 tools.
 2. Call `list_spaces`. It returns the spaces the token can see (slug, name, page count, role).
 3. Call `search_pages` with a word from the wiki, then `read_page` with an id from the result.
 

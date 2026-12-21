@@ -30,6 +30,7 @@ import * as path from 'node:path';
 import type { PageKind, TrashItemInfo, TrashKind, TrashListResponse, TrashRestoreResponse, User } from '../../shared/contracts.js';
 import { officeFormat } from '../../shared/contracts.js';
 import * as storage from '../storage.js';
+import { parseNewPageMode } from '../../shared/newPageMode.js';
 import type { TrashPagePayload, TrashSpaceSnapshot } from '../storage.js';
 import * as store from '../auth/store.js';
 import * as roles from '../access/roles.js';
@@ -42,7 +43,7 @@ import { withSpaceLock } from '../db/redis.js';
 import { removeSpaceToken } from '../gitCredentials.js';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import * as proposals from '../proposals.js';
-import { canReadTrashedTarget, MemberCache, resolveRestoredAccess } from './access.js';
+import { canReadTrashedTarget, dropRulesOfPurgedItem, MemberCache, resolveRestoredAccess } from './access.js';
 import { cleanupEmptyTrashDirs, getTrashRoot } from './paths.js';
 import * as propsSidecar from '../propsSidecar.js';
 
@@ -220,14 +221,15 @@ async function purgeDeletedSpaceLeftovers(spaceRow: TrashRow): Promise<number> {
       continue;
     }
     removed += (await query<{ id: string }>('DELETE FROM trash_items WHERE id = $1 RETURNING id', [row.id])).length;
+    await dropRulesOfPurgedItem(row);
   }
   return removed;
 }
 
 /**
  * Purges rows one by one, each row only after its files are gone: a row never
- * vanishes while its files stay (the boot backfill would re-attach them to a
- * newer space of the same slug). A failed removal is logged and the row kept.
+ * vanishes while its files stay (the boot backfill would list them again, without
+ * their access rules). A failed removal is logged and the row kept.
  * The space lock per row (its TTL is not renewed), the row re-read under it (gone: skipped).
  * Returns the rows actually deleted (a concurrent purge never counts one twice).
  */
@@ -246,6 +248,7 @@ async function purgeRows(rows: TrashRow[], label: string): Promise<number> {
       }
       await forgetPurgedSpaceToken(row);
       const deleted = (await query<{ id: string }>('DELETE FROM trash_items WHERE id = $1 RETURNING id', [row.id])).length;
+      if (deleted) await dropRulesOfPurgedItem(row);
       return deleted + (deleted ? await purgeDeletedSpaceLeftovers(row) : 0);
     });
   }
@@ -678,9 +681,9 @@ async function restoreSpaceItem(actor: User, staleRow: TrashRow): Promise<TrashR
       const scanIgnore = Array.isArray(snapshot?.scanIgnore) ? snapshot!.scanIgnore.filter((e): e is string => typeof e === 'string') : [];
       const name = snapshot?.name ?? (await readFolioName(repoDirAbs, origSlug, rootPath, lightFootprint)) ?? humanizeSlug(origSlug);
       await query(
-        `INSERT INTO spaces (slug, name, repo_url, branch, root_path, status, visibility, asset_mode, scan_ignore, light_footprint)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [slug, name, snapshot?.repoUrl ?? null, snapshot?.branch ?? 'main', rootPath, snapshot?.repoUrl ? 'clean' : 'local', validVisibility(snapshot?.visibility), validAssetMode(snapshot?.assetMode), scanIgnore, lightFootprint],
+        `INSERT INTO spaces (slug, name, repo_url, branch, root_path, status, visibility, asset_mode, scan_ignore, light_footprint, agent_write_mode, new_page_mode)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [slug, name, snapshot?.repoUrl ?? null, snapshot?.branch ?? 'main', rootPath, snapshot?.repoUrl ? 'clean' : 'local', validVisibility(snapshot?.visibility), validAssetMode(snapshot?.assetMode), scanIgnore, lightFootprint, snapshot?.agentWriteMode === 'review' ? 'review' : 'direct', parseNewPageMode(snapshot?.newPageMode)],
       );
       await storage.setSpaceRootPathCache(slug, rootPath, lightFootprint);
       await restorePublicSettings(slug, snapshot?.publicSettings);
@@ -758,6 +761,7 @@ export async function purgeTrashItem(actor: User, id: string, viaToken: boolean)
     await removeTrashFiles(row);
     await forgetPurgedSpaceToken(row);
     await query('DELETE FROM trash_items WHERE id = $1', [row.id]);
+    await dropRulesOfPurgedItem(row);
     await purgeDeletedSpaceLeftovers(row);
   });
   return { ok: true };

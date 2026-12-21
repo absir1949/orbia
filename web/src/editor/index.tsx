@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { UNSAFE_NavigationContext } from 'react-router';
 import { useTranslation } from 'react-i18next';
@@ -50,7 +50,7 @@ import { childPageDir } from './paths';
 import { clearMountedEditorView, setMountedEditorView } from './scroll-to-heading';
 import { assetUploads } from './uploads';
 import { attachRemotePresenceExpiry } from './remote-presence';
-import { ensureProtectedPageTitle, protectPageTitle, selectTitleOnDoubleClick } from './protected-title';
+import { pageTitleRepair, protectPageTitle, selectNewPageTitle, selectTitleOnDoubleClick } from './protected-title';
 import { keepTitleSlot, titleSlot } from './title-slot';
 import './editor.css';
 import '../markdown/status.css';
@@ -130,6 +130,12 @@ export interface PageEditorProps {
    */
   focusAtEnd?: number;
   /**
+   * The page was just created by the person looking at it (a new page, or one made from a template): focus the editor
+   * with the title text selected, once the document has arrived, so typing replaces the placeholder title. Ignored
+   * while the page is read-only. Never from a link or a reload (PageContent).
+   */
+  selectTitle?: boolean;
+  /**
    * Optional left-aligned content for the chrome row (page icon / add-cover
    * controls when the page has no cover — see PageContent.tsx). Keeps the
    * meta strip and the mode toggle on one compact line.
@@ -180,6 +186,7 @@ export function PageEditor({
   comments: commentsOffered = false,
   defaultMode = 'reading',
   focusAtEnd,
+  selectTitle = false,
   chromeStart,
   underTitle,
   lightFootprint = false,
@@ -198,6 +205,11 @@ export function PageEditor({
   useEffect(() => {
     if (focusAtEnd && !readOnly) setChosenMode('live');
   }, [focusAtEnd, readOnly]);
+  // The title is selected once per page: a later remount of the view (Reading → Live edit) must not select it again.
+  const titleSelectedFor = useRef<string | null>(null);
+  const markTitleSelected = useCallback(() => {
+    titleSelectedFor.current = pageId;
+  }, [pageId]);
   const rootRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<ViewportSnapshot | null>(null);
 
@@ -399,6 +411,8 @@ export function PageEditor({
           focusAtEnd={focusAtEnd}
           canRepairTitle={synced && !lightFootprint}
           guardTitle={!lightFootprint}
+          selectTitle={selectTitle && !readOnly && synced && titleSelectedFor.current !== pageId}
+          onTitleSelected={markTitleSelected}
           shareToken={shareToken}
           services={services}
           emojiFavourites={favorites}
@@ -718,6 +732,10 @@ interface HostProps {
   canRepairTitle: boolean;
   /** Include the H1 guard (protectPageTitle); off in a light-footprint space. */
   guardTitle: boolean;
+  /** Select the title text and focus the view, once (see PageEditorProps.selectTitle); true only after the document has synced. */
+  selectTitle: boolean;
+  /** Called once the title has been selected, so a remount of the view (Reading → Live) does not select it again. */
+  onTitleSelected?: () => void;
   shareToken?: string;
   services: EditorServices;
   emojiFavourites: readonly string[];
@@ -731,11 +749,16 @@ interface HostProps {
  * and page-context changes are applied by reconfiguring a compartment so the
  * caret and scroll position survive a source/live switch.
  */
-function CodeMirrorHost({ session, live, space, pagePath, pageId, title, synced, focusAtEnd, canRepairTitle, guardTitle, shareToken, services, emojiFavourites, comments, underTitle }: HostProps) {
+function CodeMirrorHost({ session, live, space, pagePath, pageId, title, synced, focusAtEnd, canRepairTitle, guardTitle, selectTitle, onTitleSelected, shareToken, services, emojiFavourites, comments, underTitle }: HostProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const modeCompartment = useMemo(() => new Compartment(), []);
   const emojiCompartment = useMemo(() => new Compartment(), []);
+  // `services` follows the page (its path changes when the title auto-renames the file). Reconfiguring the facet keeps
+  // the view — and with it the caret, the selection and the focus — instead of rebuilding the editor on every rename.
+  const servicesCompartment = useMemo(() => new Compartment(), []);
+  /** The session the on-open title repair has run for: see the title-repair effect below. */
+  const titleOpenRepairFor = useRef<CollabSession | null>(null);
 
   useEffect(() => {
     const parent = hostRef.current;
@@ -778,7 +801,7 @@ function CodeMirrorHost({ session, live, space, pagePath, pageId, title, synced,
           guardTitle ? protectPageTitle() : [],
           selectTitleOnDoubleClick(),
           underTitle ? titleSlot(underTitle) : [],
-          editorServicesFacet.of(services),
+          servicesCompartment.of(editorServicesFacet.of(services)),
           // Reconfigured below whenever mode or page context changes.
           modeCompartment.of(livePreviewConfig(false, { space: '', pagePath: '', pageId: '' })),
           emojiCompartment.of(emojiFavouritesFacet.of(emojiFavourites)),
@@ -804,7 +827,40 @@ function CodeMirrorHost({ session, live, space, pagePath, pageId, title, synced,
       clearMountedEditorView(view);
       view.destroy();
     };
-  }, [session, services, modeCompartment, emojiCompartment, guardTitle, underTitle]);
+  }, [session, modeCompartment, emojiCompartment, servicesCompartment, guardTitle, underTitle]);
+
+  // A page just created by this person: the title text selected and the focus in the view, once per page. After the
+  // view effect above, so the view exists; `selectTitle` turns true when the document has synced.
+  // Tried now and again whenever the text changes (the document may arrive, or the title repair below may add its
+  // `# `, after this effect ran), until it succeeds, the person has started to write or work somewhere else, or a few
+  // seconds have passed. It never takes focus from a field the person is typing in.
+  useEffect(() => {
+    if (!selectTitle) return;
+    let finished = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      finished = true;
+      session.ytext.unobserve(onText);
+      if (timer) clearTimeout(timer);
+    };
+    const attempt = () => {
+      if (finished) return;
+      const view = viewRef.current;
+      if (!view) return;
+      const active = document.activeElement;
+      const typingElsewhere = active instanceof HTMLElement && !view.dom.contains(active) && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
+      if (typingElsewhere || session.undoManager.undoStack.length > 0) return stop();
+      if (selectNewPageTitle(view)) {
+        stop();
+        onTitleSelected?.();
+      }
+    };
+    const onText = () => setTimeout(attempt, 0);
+    session.ytext.observe(onText);
+    timer = setTimeout(stop, 5000);
+    attempt();
+    return stop;
+  }, [selectTitle, session, underTitle, onTitleSelected]);
 
   // After the view effect above: a fresh view is given its comment ranges once it exists.
   useCommentsInView(viewRef, session, comments);
@@ -837,15 +893,21 @@ function CodeMirrorHost({ session, live, space, pagePath, pageId, title, synced,
     };
   }, [session, pageId, space, queryClient]);
 
+  // The repair is for a legacy page whose H1 is missing — never for a title being retyped. When the page opens it
+  // gives back a missing H1 and fills an empty `# ` (a page stored with its title erased). After that a new `title`
+  // (the page refetched, e.g. after this very person's rename) only gives back a MISSING H1. An empty `# ` in an open
+  // page is somebody typing a new title, here or in another tab, and filling it in put the server's old title under
+  // their caret; leaving the editor does not change that, as a tab switch in the middle of retyping proved. A title
+  // left empty is not lost: the server names the page after its file. The repair only inserts (pageTitleRepair), so
+  // concurrent typing and this person's undo history keep their positions. It is not an undo step of its own: Undo
+  // never takes the page's H1 away again.
   useEffect(() => {
     if (!canRepairTitle || !title) return;
-    const current = session.ytext.toString();
-    const repaired = ensureProtectedPageTitle(current, title);
-    if (repaired === current) return;
-    session.doc.transact(() => {
-      session.ytext.delete(0, session.ytext.length);
-      session.ytext.insert(0, repaired);
-    }, 'folio-title-repair');
+    const onOpen = titleOpenRepairFor.current !== session;
+    titleOpenRepairFor.current = session;
+    const repair = pageTitleRepair(session.ytext.toString(), title, { fillEmpty: onOpen });
+    if (!repair) return;
+    session.doc.transact(() => session.ytext.insert(repair.from, repair.insert), 'folio-title-repair');
   }, [session, title, canRepairTitle]);
 
   useEffect(() => {
@@ -853,6 +915,12 @@ function CodeMirrorHost({ session, live, space, pagePath, pageId, title, synced,
       effects: emojiCompartment.reconfigure(emojiFavouritesFacet.of(emojiFavourites)),
     });
   }, [emojiFavourites, emojiCompartment]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: servicesCompartment.reconfigure(editorServicesFacet.of(services)),
+    });
+  }, [services, servicesCompartment]);
 
   // Images the index resolved by name (`![](x.png)` -> `Attachments/x.png`): the page's typed links, asked once per page
   // (a share link asks its own route, which answers with file links only).

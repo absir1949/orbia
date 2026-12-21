@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { AGENT_FOLDER, officeFormat, type AuthState, type PageDoc } from '@shared/contracts';
-import { PageEditor } from '../../editor';
+import { PageEditor, type EditorMode } from '../../editor';
 import { BoardEditor } from '../../diagrams';
 import { api, ApiError } from '../api';
 import { useApiErrorText } from '../errorText';
@@ -36,6 +36,7 @@ import { BasePageView } from '../../bases/BasePageView';
 import { PageGone } from './PageGone';
 import { NoAccess } from './NoAccess';
 import { EmbeddedNotice } from './EmbeddedNotice';
+import { parsePageOpenState } from './newPage';
 import '../i18n/register';
 
 /** How often an open page asks whether it still exists (see the `page-alive` query in PageContent). */
@@ -118,11 +119,16 @@ export function PageContent({ id, embedded = false, startInEditMode = false, foc
   // for this page while it stays on screen, and wiped from the history entry.
   const route = useLocation();
   const navigate = useNavigate();
-  const requested = (route.state as { startEditing?: boolean } | null)?.startEditing === true;
-  const editRequest = useRef<string | null>(null);
-  if (requested) editRequest.current = id;
-  else if (editRequest.current !== id) editRequest.current = null;
-  const startEditing = editRequest.current === id;
+  const openState = parsePageOpenState(route.state);
+  const requested = openState !== null;
+  const editRequest = useRef<{ id: string; mode?: EditorMode; selectTitle?: boolean } | null>(null);
+  if (openState) editRequest.current = { id, mode: openState.mode, selectTitle: openState.selectTitle };
+  else if (editRequest.current?.id !== id) editRequest.current = null;
+  // Remembered for as long as this page stays on screen: the request is taken ONCE (see above), but the editor must
+  // keep the mode it was opened in while the page re-renders.
+  const startMode = editRequest.current?.id === id ? editRequest.current.mode : undefined;
+  const startSelectingTitle = editRequest.current?.id === id && editRequest.current.selectTitle === true;
+  const startEditing = editRequest.current?.id === id;
   useEffect(() => {
     if (requested) navigate(route.pathname + route.search + route.hash, { replace: true, state: null });
   }, [requested, navigate, route.pathname, route.search, route.hash]);
@@ -167,6 +173,8 @@ export function PageContent({ id, embedded = false, startInEditMode = false, foc
     if (was && connectivity !== 'offline' && !data) void refetch();
   }, [connectivity, data, refetch]);
   const spaceRole = useSpaceRole(data?.space);
+  // Read before any early return: a 404 screen depends on it (see below).
+  const routeSpaceRole = useSpaceRole(routeSpace);
   // The space role is not the whole answer: page access (restricted pages,
   // per-person grants) can make a space editor a viewer of THIS page, and the
   // collab socket then drops their edits (server/collab.ts makeReadOnly). An
@@ -287,13 +295,15 @@ export function PageContent({ id, embedded = false, startInEditMode = false, foc
   // only a definitive 404 / 403 takes it away. Before, any error unmounted the editor.
   const definitive = error instanceof ApiError && (error.status === 404 || error.status === 403);
   if (!data || (isError && definitive)) {
-    // 404: the page really is not there. 403: it exists, the caller has no
-    // right to it (a private space without membership, or a restricted page).
+    // 404: not there, or not readable (the server does not say which). 403: it
+    // exists, the caller's role is too low for it.
     if (error instanceof ApiError && error.status === 404) {
       if (embedded) return <EmbeddedNotice kind="notFound" />;
       // A moment of "loading" while the server says whether an old id meant another page: no flash of the dead end before the redirect.
       if (movedQuery.isLoading || movedTo) return <div className="p-8 text-sm text-neutral-400">{t('routes.page.loading')}</div>;
-      return <PageGone space={routeSpace} />;
+      // The server answers 404 for a private space or a restricted page too: without a role here the space is what to ask for.
+      if (routeSpace && routeSpaceRole === undefined) return <NoAccess space={routeSpace} page pageId={id} unknown />;
+      return <PageGone space={routeSpace} pageId={id} />;
     }
     if (error instanceof ApiError && error.status === 403) {
       return embedded ? <EmbeddedNotice kind="noAccess" /> : <NoAccess space={routeSpace} page pageId={id} />;
@@ -480,7 +490,8 @@ export function PageContent({ id, embedded = false, startInEditMode = false, foc
               collabUrl={collabUrl}
               readOnly={!editable}
               comments={!embedded}
-              defaultMode={startEditing || startInEditMode ? 'live' : 'reading'}
+              selectTitle={startSelectingTitle}
+              defaultMode={startMode ?? (startEditing || startInEditMode ? 'live' : 'reading')}
               focusAtEnd={focusAtEnd}
               // Under the title (owner, 07.11.2026), not in the chrome row. Reading is reading (owner, 15.10.2026): in
               // reading mode the properties are shown, never added, edited or removed — even by an editor; Live and

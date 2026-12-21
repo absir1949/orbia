@@ -39,18 +39,26 @@
         "provider": "This sign-in method isn't available.",
         "replay": "This sign-in response was already used. Please sign in again.",
         "generic": "Could not sign in. Please try again."
-      }
+      },
+      "orWithEmail": "or with email",
+      "invite": "No account yet? Ask the admin of this Folio for an invitation."
     },
     "demo": {
-      "heading": "Public demo — sign in as…",
-      "hint": "Pick an account to sign in with one click.",
-      "note_one": "Data resets every hour; don't store anything private.",
-      "note_other": "Data resets every {{count}} hours; don't store anything private.",
-      "noteNoInterval": "Data is reset regularly; don't store anything private.",
       "signInAs": "Sign in as {{name}}",
       "banner_one": "Public demo · shared login · data resets every hour · don't enter personal data or API keys",
       "banner_other": "Public demo · shared login · data resets every {{count}} hours · don't enter personal data or API keys",
-      "bannerNoInterval": "Public demo · shared login · data is reset regularly · don't enter personal data or API keys"
+      "bannerNoInterval": "Public demo · shared login · data is reset regularly · don't enter personal data or API keys",
+      "badge": "Folio public demo",
+      "title": "Try the Folio demo",
+      "subtitle": "No sign-up. A ready team wiki is waiting: open a page and edit it.",
+      "continue": "Continue with the demo account",
+      "signedInAs": "You sign in as {{name}}",
+      "freshDaily": "It starts fresh every day, so click around freely.",
+      "freshRegular": "It is reset regularly, so click around freely.",
+      "handbook": "Read the Folio Handbook",
+      "handbookHint": "A wiki published as a website, no sign-in",
+      "haveAccount": "Have your own account here?",
+      "logInWithEmail": "Log in with email"
     },
     "setup": {
       "title": "First run",
@@ -62,7 +70,7 @@
     },
     "userMenu": {
       "label": "User menu",
-      "settings": "Settings",
+      "settings": "Personal settings…",
       "users": "Users",
       "spaces": "Spaces",
       "assistantAnalytics": "Assistant analytics",
@@ -73,7 +81,7 @@
       "signOut": "Sign out",
       "reportProblem": "Report a problem",
       "sections": {
-        "tools": "Tools",
+        "account": "Account",
         "admin": "Administration"
       }
     }
@@ -209,6 +217,7 @@
     "admin": "Admin"
   },
   "errors": {
+    "journalDayInTrash": "This day's journal page is in the trash. Restore it from the trash first.",
     "invalidCredentials": "Wrong email or password.",
     "authRequired": "Please sign in — your session has ended.",
     "tooManyAttempts": "Too many attempts. Try again in a minute.",
@@ -243,6 +252,7 @@
     "undoUnsafe": "The page changed after this action. Automatic undo could erase newer changes.",
     "undoUnavailable": "This change can no longer be safely undone.",
     "invalidRepoUrl": "Invalid repository URL.",
+    "repoUrlUserinfo": "Put only the repository address in the URL field; enter the access token in the token field.",
     "repoUrlRequired": "Enter a repository URL.",
     "titleRequired": "Enter a title.",
     "spaceNameRequired": "Enter a space name.",
@@ -250,6 +260,7 @@
     "pathEscapes": "The path points outside the space.",
     "notAPageId": "That's a folder, not a page — this action doesn't apply to it.",
     "unavailable": "The server is temporarily unavailable (it may be updating). Try again in a minute.",
+    "pageSaving": "The page is still saving. Try again in a moment.",
     "status": {
       "badRequest": "The server rejected the request: {{detail}}",
       "unauthorized": "Please sign in — your session has ended.",
@@ -266,6 +277,9 @@
     "gitDirsFailed": "Could not list the folders — check the branch and your access.",
     "spaceAlreadyConnected": "This space is already connected to a git repository.",
     "repoNotEmpty": "The repository is not empty. The space already has its own content and git history, and two histories cannot be merged automatically. Create a new space from that repository instead.",
+    "gitTokenRejected": "Folio could not push to the repository with this token: refused or unreachable. The current token is kept.",
+    "spaceNotConnected": "This space is not connected to a git repository.",
+    "gitTokenHttpsOnly": "A token is used only with an https repository; this space uses SSH.",
     "emptyBoardOverwrite": "An empty scene cannot replace a non-empty board. Reload the board.",
     "subdomainTaken": "This subdomain is already taken — pick another one.",
     "domainInUse": "This domain is already used by another space.",
@@ -295,6 +309,7 @@
       "local": "Local space",
       "actions": "Space actions",
       "exportZip": "ZIP",
+      "exportZipNeedsAccess": "Grant yourself access to this space first to export it",
       "syncNow": "Sync now",
       "syncComplete": "Git sync finished",
       "syncFailed": "Could not sync with Git",
@@ -326,7 +341,10 @@
       "space": "You don't have access to the space “{{space}}”.",
       "restrictedPage": "This page is open only to specific people. Request access and its owner will get the request.",
       "restrictedPageAdmin": "This page is open only to specific people. As an Orbia admin you can give yourself access (it's recorded in the access log).",
-      "generic": "You don't have access to this page."
+      "generic": "You don't have access to this page.",
+      "unknownTitle": "Not found or no access",
+      "unknownSpace": "The space “{{space}}” doesn't exist, or you don't have access to it.",
+      "unknownPage": "This page doesn't exist, or you don't have access to it."
     },
     "root": {
       "connectionError": "Could not reach the Orbia server. Make sure the server is running, then reload the page.",
@@ -401,10 +419,10 @@
       "crashed": "This page could not be shown.",
       "chunkFailed": "Part of the app could not be loaded. Reload the page.",
       "loading": "Loading the page…",
-      "notFound": "This page wasn't found — it may have been deleted or moved.",
+      "notFound": "This page wasn't found — it may have been moved, renamed or deleted, or you may not have access to it.",
       "loadFailed": "Could not load the page",
       "gone": {
-        "title": "This page moved or was removed",
+        "title": "This page isn't available",
         "body": "This page wasn't found — it may have been moved, renamed or deleted. Search for it, or go to the start of the space.",
         "spaceHome": "Go to {{space}}",
         "searchLabel": "Search this space",
@@ -1013,8 +1031,11 @@
       "imageStorage": "Image storage",
       "scanSettings": "Indexing & files…",
       "agentSettings": "AI agents…",
+      "newPageMode": "Default mode for new pages…",
+      "journal": "Journal…",
       "openRepo": "Open repository",
       "connectGit": "Connect git",
+      "gitToken": "Replace access token…",
       "publish": "Publish as website"
     },
     "newPageMenu": {
@@ -1031,10 +1052,8 @@
     "starred": {
       "title": "Starred",
       "unavailable": "Unavailable",
-      "deleted": "Page deleted",
-      "deletedHint": "This page is gone. If it was deleted, it can be restored from the trash.",
-      "noAccess": "No access",
-      "noAccessHint": "The page exists, but you have no access to its space.",
+      "noAccess": "Not found or no access",
+      "noAccessHint": "This page doesn't exist, or you don't have access to it.",
       "remove": "Remove from favourites"
     },
     "tree": {
@@ -1164,6 +1183,13 @@
         "waiting": "Counting files…"
       }
     },
+    "gitToken": {
+      "title": "Replace access token",
+      "description": "The token Folio uses to sync this space with its repository. Folio checks the new token against the repository before saving it; if the check fails, the current token is kept.",
+      "save": "Replace",
+      "saving": "Checking…",
+      "failed": "Could not replace the token"
+    },
     "connectGit": {
       "title": "Connect a git repository",
       "description": "This space already has its own files and its own git history. Connecting is only possible to an EMPTY repository — all of the space's existing content will be pushed to it as the initial commit.",
@@ -1173,6 +1199,11 @@
       "tokenPlaceholder": "for a private https repository",
       "savedTokenHint": "If a token for this host is already saved, you can leave this blank.",
       "failed": "Could not connect the repository",
+      "confirmTitle": "Connect this space to git?",
+      "confirmBody_one": "{{count}} restricted page stays on the Folio server only: it is never committed or pushed to the repository.",
+      "confirmBody_other": "{{count}} restricted pages stay on the Folio server only: they are never committed or pushed to the repository.",
+      "confirmHistory": "Only the current content is pushed, as one first commit. Earlier history stays on the server, and this connection is recorded in the audit log.",
+      "confirmAction": "Yes, connect",
       "probeFailed": "Could not check whether this repository is empty. You can try to connect anyway — the server re-checks and refuses if it already has a history of its own."
     }
   },
@@ -1417,6 +1448,9 @@
       "access_self_grant": "granted themselves access",
       "space_visibility": "changed visibility",
       "space_public_settings": "changed publishing settings",
+      "space_export": "exported the space",
+      "space_git_connected": "connected the space to a git repository",
+      "git_restricted_renamed": "renamed a restricted page (a file from git took its path)",
       "access_group_grant": "granted a group access",
       "access_group_revoke": "revoked a group's access",
       "group_create": "created a group",
@@ -1933,6 +1967,18 @@
     "saving": "Saving…",
     "saveFailed": "Could not save the setting"
   },
+  "newPageMode": {
+    "title": "Default mode for new pages",
+    "intro": "How a page opens right after someone creates it with “+” or from a template. Links, bookmarks and reloads always open a page in Reading.",
+    "instance": "Instance default ({{mode}})",
+    "reading": "Reading",
+    "live": "Live edit",
+    "source": "Source",
+    "note": "In Live edit and Source the new page opens with its title selected, so typing replaces it.",
+    "save": "Save",
+    "saving": "Saving…",
+    "saveFailed": "Could not save the setting"
+  },
   "verification": {
     "assign": "Owner and review",
     "owner": "Owner",
@@ -2001,6 +2047,7 @@
       "selfGrant": "Give myself access",
       "selfGranting": "Opening…",
       "selfGrantFailed": "Could not give you access",
+      "selfGrantNotFound": "There is nothing to open: this page was not found.",
       "failed": "Could not send the request"
     }
   },
@@ -2142,11 +2189,17 @@
       "offline": "Offline",
       "degraded": "Poor connection",
       "syncing": "Syncing…",
-      "pending": "Not synced: {{count}}"
+      "pending": "Not synced: {{count}}",
+      "paused": "Sync paused: {{count}}"
     },
     "title": {
       "offline": "The server cannot be reached. New pages and edits are kept on this device and sent as soon as the connection is back.",
       "degraded": "The connection is slow or unstable. Saving may lag; nothing is lost."
+    },
+    "storageBlocked": "Finishing an update of offline storage: close other Folio tabs, or reload them.",
+    "unprotected": {
+      "warning": "Your latest changes are not being saved on this device (local storage is unavailable). Stay on this page until they sync.",
+      "leave": "Your changes are not saved on this device and have not reached the server. Leave this page anyway?"
     },
     "panel": {
       "heading": "Waiting to sync",
@@ -2154,6 +2207,11 @@
       "unsyncedEdits": "Pages with unsent edits: {{count}}",
       "syncNow": "Sync now",
       "retry": "Retry",
+      "paused": "Pages that couldn't be synced (no access, read-only, or deleted): {{count}}",
+      "pausedHint": "Your edits are still on this device. Retry, or discard them if the page is gone.",
+      "discard": "Discard",
+      "discardConfirmTitle": "Discard unsynced edits?",
+      "discardConfirmBody": "The edits made offline to “{{title}}” will be deleted from this device. They cannot be recovered.",
       "state": {
         "pending": "waiting for a connection",
         "syncing": "sending",
@@ -2834,8 +2892,14 @@
       "access_group_revoke": "Group access removed",
       "space_visibility": "Space visibility changed",
       "space_public_settings": "Public site settings changed",
+      "space_export": "Space exported as ZIP",
+      "space_git_connected": "Space connected to a git repository",
+      "git_restricted_renamed": "Restricted page renamed after a git sync",
       "space_asset_mode": "File storage mode changed",
+      "space_new_page_mode": "Default mode for new pages changed",
       "space_scan_settings": "Scan settings changed",
+      "space_git_token_set": "Git token replaced",
+      "space_git_token_removed": "Git token removed",
       "space_tag_rename": "Tag renamed",
       "space_property_types": "Property types changed",
       "space_appearance": "Space appearance changed",
@@ -2949,6 +3013,14 @@
     "confirmEverywhere": "Every browser signed in to this account will be signed out and its open pages disconnected.",
     "revokedCount_one": "{{count}} device signed out",
     "revokedCount_other": "{{count}} devices signed out"
+  },
+  "whatsNew": {
+    "title": "Your settings moved",
+    "banner": "Personal settings are now in the Account section of the menu under your name.",
+    "gotIt": "Got it",
+    "pins": {
+      "accountMenu": "personal settings — in Account"
+    }
   },
   "teams": {
     "connecting": "Signing in with Microsoft Teams…",

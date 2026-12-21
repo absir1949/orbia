@@ -39,20 +39,27 @@
         "provider": "Cette méthode de connexion n’est pas disponible.",
         "replay": "Cette réponse de connexion a déjà été utilisée. Veuillez vous reconnecter.",
         "generic": "Connexion impossible. Veuillez réessayer."
-      }
+      },
+      "orWithEmail": "ou avec un e-mail",
+      "invite": "Pas encore de compte ? Demandez une invitation à l'administrateur de ce Folio."
     },
     "demo": {
-      "heading": "Démo publique — se connecter en tant que…",
-      "hint": "Choisissez un compte pour vous connecter en un clic.",
-      "note_one": "Les données sont réinitialisées toutes les heures ; ne stockez rien de privé.",
-      "note_other": "Les données sont réinitialisées toutes les {{count}} heures ; ne stockez rien de privé.",
-      "note_many": "Les données sont réinitialisées toutes les {{count}} heures ; ne stockez rien de privé.",
-      "noteNoInterval": "Les données sont réinitialisées régulièrement ; ne stockez rien de privé.",
       "signInAs": "Se connecter en tant que {{name}}",
       "banner_one": "Démo publique · connexion partagée · données réinitialisées toutes les heures · ne saisissez ni données personnelles ni clés API",
       "banner_other": "Démo publique · connexion partagée · données réinitialisées toutes les {{count}} heures · ne saisissez ni données personnelles ni clés API",
       "banner_many": "Démo publique · connexion partagée · données réinitialisées toutes les {{count}} heures · ne saisissez ni données personnelles ni clés API",
-      "bannerNoInterval": "Démo publique · connexion partagée · données réinitialisées régulièrement · ne saisissez ni données personnelles ni clés API"
+      "bannerNoInterval": "Démo publique · connexion partagée · données réinitialisées régulièrement · ne saisissez ni données personnelles ni clés API",
+      "badge": "Démo publique de Folio",
+      "title": "Essayez la démo de Folio",
+      "subtitle": "Sans inscription. Un wiki d'équipe prêt à l'emploi vous attend : ouvrez une page et modifiez-la.",
+      "continue": "Continuer avec le compte de démo",
+      "signedInAs": "Vous vous connectez en tant que {{name}}",
+      "freshDaily": "Elle repart de zéro chaque jour, alors cliquez librement.",
+      "freshRegular": "Elle est réinitialisée régulièrement, alors cliquez librement.",
+      "handbook": "Lire le Folio Handbook",
+      "handbookHint": "Un wiki publié comme site web, sans connexion",
+      "haveAccount": "Vous avez votre propre compte ici ?",
+      "logInWithEmail": "Se connecter avec un e-mail"
     },
     "setup": {
       "title": "Premier lancement",
@@ -64,7 +71,7 @@
     },
     "userMenu": {
       "label": "Menu utilisateur",
-      "settings": "Paramètres",
+      "settings": "Paramètres personnels…",
       "users": "Utilisateurs",
       "spaces": "Espaces",
       "assistantAnalytics": "Statistiques de l’assistant",
@@ -75,7 +82,7 @@
       "signOut": "Se déconnecter",
       "reportProblem": "Signaler un problème",
       "sections": {
-        "tools": "Outils",
+        "account": "Compte",
         "admin": "Administration"
       }
     }
@@ -215,6 +222,7 @@
     "admin": "Administrateur"
   },
   "errors": {
+    "journalDayInTrash": "La page du journal de ce jour est dans la corbeille. Restaurez-la d’abord depuis la corbeille.",
     "invalidCredentials": "E-mail ou mot de passe incorrect.",
     "authRequired": "Veuillez vous connecter — votre session a expiré.",
     "tooManyAttempts": "Trop de tentatives. Réessayez dans une minute.",
@@ -249,6 +257,7 @@
     "undoUnsafe": "La page a changé après cette action. L’annulation automatique pourrait effacer des modifications plus récentes.",
     "undoUnavailable": "Cette modification ne peut plus être annulée en toute sécurité.",
     "invalidRepoUrl": "URL de dépôt invalide.",
+    "repoUrlUserinfo": "N’indiquez ni identifiant ni mot de passe dans l’URL du dépôt ; saisissez le jeton d’accès dans le champ du jeton.",
     "repoUrlRequired": "Saisissez l’URL d’un dépôt.",
     "titleRequired": "Saisissez un titre.",
     "spaceNameRequired": "Saisissez un nom d’espace.",
@@ -256,6 +265,7 @@
     "pathEscapes": "Le chemin pointe en dehors de l’espace.",
     "notAPageId": "Il s’agit d’un dossier, pas d’une page — cette action ne s’y applique pas.",
     "unavailable": "Le serveur est temporairement indisponible (une mise à jour est peut-être en cours). Réessayez dans une minute.",
+    "pageSaving": "La page est encore en cours d'enregistrement. Réessayez dans un instant.",
     "status": {
       "badRequest": "Le serveur a rejeté la requête : {{detail}}",
       "unauthorized": "Veuillez vous connecter — votre session a expiré.",
@@ -272,6 +282,9 @@
     "gitDirsFailed": "Impossible de lister les dossiers — vérifiez la branche et votre accès.",
     "spaceAlreadyConnected": "Cet espace est déjà connecté à un dépôt Git.",
     "repoNotEmpty": "Le dépôt n’est pas vide. L’espace possède déjà son propre contenu et son propre historique Git, et deux historiques ne peuvent pas être fusionnés automatiquement. Créez plutôt un nouvel espace à partir de ce dépôt.",
+    "gitTokenRejected": "Folio n’a pas pu pousser vers le dépôt avec ce jeton : refusé ou dépôt injoignable. Le jeton actuel est conservé.",
+    "spaceNotConnected": "Cet espace n’est pas connecté à un dépôt Git.",
+    "gitTokenHttpsOnly": "Un jeton ne sert qu’avec un dépôt https ; cet espace utilise SSH.",
     "emptyBoardOverwrite": "Une scène vide ne peut pas remplacer un tableau blanc non vide. Rechargez le tableau blanc.",
     "subdomainTaken": "Ce sous-domaine est déjà pris — choisissez-en un autre.",
     "domainInUse": "Ce domaine est déjà utilisé par un autre espace.",
@@ -333,7 +346,10 @@
       "space": "Vous n’avez pas accès à l’espace « {{space}} ».",
       "restrictedPage": "Cette page n’est ouverte qu’à certaines personnes. Demandez l’accès et son propriétaire recevra la demande.",
       "restrictedPageAdmin": "Cette page n’est ouverte qu’à certaines personnes. En tant qu’administrateur Orbia, vous pouvez vous donner l’accès (cela est consigné dans le journal d’accès).",
-      "generic": "Vous n’avez pas accès à cette page."
+      "generic": "Vous n’avez pas accès à cette page.",
+      "unknownTitle": "Introuvable ou accès refusé",
+      "unknownSpace": "L’espace « {{space}} » n’existe pas, ou vous n’y avez pas accès.",
+      "unknownPage": "Cette page n’existe pas, ou vous n’y avez pas accès."
     },
     "root": {
       "connectionError": "Impossible de joindre le serveur Orbia. Vérifiez que le serveur est en marche, puis rechargez la page.",
@@ -408,10 +424,10 @@
       "crashed": "Cette page n’a pas pu être affichée.",
       "chunkFailed": "Une partie de l’application n’a pas pu être chargée. Rechargez la page.",
       "loading": "Chargement de la page…",
-      "notFound": "Cette page est introuvable — elle a peut-être été supprimée ou déplacée.",
+      "notFound": "Cette page est introuvable — elle a peut-être été déplacée, renommée ou supprimée, ou vous n’y avez pas accès.",
       "loadFailed": "Impossible de charger la page",
       "gone": {
-        "title": "Cette page a été déplacée ou supprimée",
+        "title": "Cette page n’est pas disponible",
         "body": "Cette page est introuvable — elle a peut-être été déplacée, renommée ou supprimée. Recherchez-la ou accédez à l’accueil de l’espace.",
         "spaceHome": "Aller à {{space}}",
         "searchLabel": "Rechercher dans cet espace",
@@ -1021,8 +1037,11 @@
       "imageStorage": "Stockage des images",
       "scanSettings": "Indexation et fichiers…",
       "agentSettings": "Agents IA…",
+      "newPageMode": "Mode par défaut des nouvelles pages…",
+      "journal": "Journal…",
       "openRepo": "Ouvrir le dépôt",
       "connectGit": "Connecter Git",
+      "gitToken": "Remplacer le jeton d’accès…",
       "publish": "Publier comme site web"
     },
     "newPageMenu": {
@@ -1039,10 +1058,8 @@
     "starred": {
       "title": "Favoris",
       "unavailable": "Indisponible",
-      "deleted": "Page supprimée",
-      "deletedHint": "Cette page n’existe plus. Si elle a été supprimée, elle peut être restaurée depuis la corbeille.",
-      "noAccess": "Pas d’accès",
-      "noAccessHint": "La page existe, mais vous n’avez pas accès à son espace.",
+      "noAccess": "Introuvable ou accès refusé",
+      "noAccessHint": "Cette page n’existe pas, ou vous n’y avez pas accès.",
       "remove": "Retirer des favoris"
     },
     "tree": {
@@ -1172,6 +1189,13 @@
         "files": "{{done}} fichiers sur {{total}}",
         "waiting": "Comptage des fichiers…"
       }
+    },
+    "gitToken": {
+      "title": "Remplacer le jeton d’accès",
+      "description": "Le jeton qu’utilise Folio pour synchroniser cet espace avec son dépôt. Folio teste le nouveau jeton sur le dépôt avant de l’enregistrer ; si le test échoue, le jeton actuel est conservé.",
+      "save": "Remplacer",
+      "saving": "Vérification…",
+      "failed": "Impossible de remplacer le jeton"
     },
     "connectGit": {
       "title": "Connecter un dépôt Git",
@@ -1945,6 +1969,18 @@
     "saving": "Enregistrement…",
     "saveFailed": "Impossible d’enregistrer le paramètre"
   },
+  "newPageMode": {
+    "title": "Mode par défaut des nouvelles pages",
+    "intro": "Comment une page s’ouvre juste après sa création avec « + » ou à partir d’un modèle. Les liens, les favoris et les rechargements ouvrent toujours une page en Lecture.",
+    "instance": "Par défaut de l’instance ({{mode}})",
+    "reading": "Lecture",
+    "live": "Édition directe",
+    "source": "Source",
+    "note": "En Édition directe et en Source, la nouvelle page s’ouvre avec son titre sélectionné : ce que vous tapez le remplace.",
+    "save": "Enregistrer",
+    "saving": "Enregistrement…",
+    "saveFailed": "Impossible d’enregistrer le réglage"
+  },
   "verification": {
     "assign": "Propriétaire et relecture",
     "owner": "Propriétaire",
@@ -2013,6 +2049,7 @@
       "selfGrant": "M’accorder l’accès",
       "selfGranting": "Ouverture…",
       "selfGrantFailed": "Impossible de vous accorder l’accès",
+      "selfGrantNotFound": "Il n’y a rien à ouvrir : cette page est introuvable.",
       "failed": "Impossible d’envoyer la demande"
     }
   },
@@ -2154,11 +2191,17 @@
       "offline": "Hors ligne",
       "degraded": "Connexion faible",
       "syncing": "Synchronisation…",
-      "pending": "Non synchronisé : {{count}}"
+      "pending": "Non synchronisé : {{count}}",
+      "paused": "Synchronisation en pause : {{count}}"
     },
     "title": {
       "offline": "Le serveur est injoignable. Les nouvelles pages et modifications sont conservées sur cet appareil et envoyées dès le retour de la connexion.",
       "degraded": "La connexion est lente ou instable. L’enregistrement peut prendre du retard ; rien n’est perdu."
+    },
+    "storageBlocked": "Mise à jour du stockage hors ligne en cours : fermez les autres onglets Folio ou rechargez-les.",
+    "unprotected": {
+      "warning": "Vos dernières modifications ne sont pas enregistrées sur cet appareil (le stockage local est indisponible). Restez sur cette page jusqu’à leur synchronisation.",
+      "leave": "Vos modifications ne sont pas enregistrées sur cet appareil et n’ont pas atteint le serveur. Quitter la page quand même ?"
     },
     "panel": {
       "heading": "En attente de synchronisation",
@@ -2166,6 +2209,11 @@
       "unsyncedEdits": "Pages avec modifications non envoyées : {{count}}",
       "syncNow": "Synchroniser maintenant",
       "retry": "Réessayer",
+      "paused": "Pages impossibles à synchroniser (accès perdu, lecture seule ou supprimées) : {{count}}",
+      "pausedHint": "Vos modifications sont toujours sur cet appareil. Réessayez, ou abandonnez-les si la page n’existe plus.",
+      "discard": "Abandonner",
+      "discardConfirmTitle": "Abandonner les modifications non synchronisées ?",
+      "discardConfirmBody": "Les modifications faites hors ligne sur « {{title}} » seront supprimées de cet appareil. Elles ne pourront pas être récupérées.",
       "state": {
         "pending": "en attente de connexion",
         "syncing": "envoi",
@@ -2853,7 +2901,10 @@
       "space_visibility": "Visibilité de l’espace modifiée",
       "space_public_settings": "Paramètres du site public modifiés",
       "space_asset_mode": "Mode de stockage des fichiers modifié",
+      "space_new_page_mode": "Mode par défaut des nouvelles pages modifié",
       "space_scan_settings": "Paramètres d’analyse modifiés",
+      "space_git_token_set": "Jeton Git remplacé",
+      "space_git_token_removed": "Jeton Git supprimé",
       "space_tag_rename": "Étiquette renommée",
       "space_property_types": "Types de propriétés modifiés",
       "space_appearance": "Apparence de l’espace modifiée",
@@ -2968,6 +3019,14 @@
     "revokedCount_one": "{{count}} appareil déconnecté",
     "revokedCount_other": "{{count}} appareils déconnectés",
     "revokedCount_many": "{{count}} appareils déconnectés"
+  },
+  "whatsNew": {
+    "title": "Vos paramètres ont changé de place",
+    "banner": "Les paramètres personnels se trouvent désormais dans la section Compte du menu à votre nom.",
+    "gotIt": "Compris",
+    "pins": {
+      "accountMenu": "paramètres personnels — dans Compte"
+    }
   },
   "teams": {
     "connecting": "Connexion avec Microsoft Teams…",

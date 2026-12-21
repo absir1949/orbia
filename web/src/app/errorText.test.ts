@@ -39,6 +39,25 @@ describe('matchApiErrorRule — public sites', () => {
   });
 });
 
+describe('matchApiErrorRule — space git token', () => {
+  const messages = {
+    'could not push to the repository with this token: refused or unreachable': 'errors.gitTokenRejected',
+    'space is not connected to a git repository': 'errors.spaceNotConnected',
+    'a token is used only with an http(s) repository': 'errors.gitTokenHttpsOnly',
+  };
+
+  it('names the refusals of PUT /api/spaces/:space/git/token and shows them in every language', () => {
+    for (const [message, key] of Object.entries(messages)) {
+      expect(matchApiErrorRule(message)?.key).toBe(key);
+      for (const lang of UI_LANGUAGES) {
+        const t = translator(lang);
+        expect(apiErrorText(t, new ApiError(400, message)), `${lang}: ${message}`).toBe(t(key));
+        expect(t(key).startsWith('errors.'), `${lang}: ${message}`).toBe(false);
+      }
+    }
+  });
+});
+
 describe('matchApiErrorRule', () => {
   it('names the login failure the report opens with', () => {
     expect(matchApiErrorRule('invalid email or password')).toEqual({ key: 'errors.invalidCredentials', values: undefined });
@@ -171,5 +190,32 @@ describe('apiErrorText — bare server-authored strings (bulk results)', () => {
 
   it('shows an unrecognized bulk-row message as written — there is no status to generalize from', () => {
     expect(apiErrorText(en, 'something entirely new')).toBe('something entirely new');
+  });
+});
+
+describe('matchApiErrorRule — repository URL with credentials', () => {
+  it('is shown in every language, never the English the server wrote', () => {
+    const message = 'repository URL must not contain a username or password; put the token in the token field';
+    expect(matchApiErrorRule(message)?.key).toBe('errors.repoUrlUserinfo');
+    for (const lang of UI_LANGUAGES) {
+      const text = apiErrorText(translator(lang), new ApiError(400, message));
+      expect(text, lang).not.toBe(message);
+      expect(text.startsWith('errors.'), lang).toBe(false);
+    }
+  });
+});
+
+describe('a page that is still saving (503 page_saving)', () => {
+  const message = 'the page is still being saved by an editor that just closed; wait a few seconds and try the same call again';
+
+  it('is named by a rule and shown in every language, never the English the server wrote', () => {
+    expect(matchApiErrorRule(message)?.key).toBe('errors.pageSaving');
+    for (const lang of UI_LANGUAGES) {
+      const text = apiErrorText(translator(lang), new ApiError(503, message));
+      expect(text, lang).not.toBe(message);
+      expect(text, lang).not.toBe(translator(lang)('errors.unavailable'));
+      expect(text.startsWith('errors.'), lang).toBe(false);
+    }
+    expect(apiErrorText(en, new ApiError(503, message))).toBe('The page is still saving. Try again in a moment.');
   });
 });

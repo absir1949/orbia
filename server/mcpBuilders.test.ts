@@ -299,6 +299,36 @@ describe('MCP builders: forms, table columns and views, canvas -> board (real PG
       expect(ok(await call(as(editor), 'read_page', { id: ids.feedback })).etag).toBe(current);
     });
 
+    it('read_page leaves a stale table path alone and hides a table the reader may not read; update_form heals it', async () => {
+      const created = ok(await call(as(owner), 'create_form', { space: slug, title: 'Stale pair', fields: [{ label: 'Name' }] }));
+      await storage.renamePageSlug(created.tableId, 'stale-pair-answers');
+      await pageAccess.setAccess(owner, (await storage.getEntry(created.tableId))!, 'restricted', [{ userId: editor.id, role: 'editor' }]);
+      const bytes = await storage.readFreshFormRaw(created.id);
+
+      const asViewer = ok(await call(as(viewer, ['read']), 'read_page', { id: created.id }));
+      expect(asViewer.form.table.id).toBeNull();
+      const asEditor = ok(await call(as(editor), 'read_page', { id: created.id }));
+      expect(asEditor.form.table.id).toBe(created.tableId);
+      expect(await storage.readFreshFormRaw(created.id)).toBe(bytes);
+
+      const r = ok(await call(as(editor), 'update_form', { id: created.id, etag: asEditor.etag, title: 'Stale pair, renamed' }));
+      expect(r.form.table.path).toBe((await storage.getEntry(created.tableId))!.relPath);
+      expect(ok(await call(as(editor), 'read_page', { id: created.id })).etag).toBe(r.etag);
+    });
+
+    it('update_form does not return the id of a paired table the editor cannot read', async () => {
+      const created = ok(await call(as(owner), 'create_form', { space: slug, title: 'Hidden pair', fields: [{ label: 'Name' }] }));
+      await pageAccess.setAccess(owner, (await storage.getEntry(created.tableId))!, 'restricted', []);
+      const read = ok(await call(as(editor), 'read_page', { id: created.id }));
+      expect(read.form.table.id).toBeNull();
+      const r = ok(await call(as(editor), 'update_form', { id: created.id, etag: read.etag, title: 'Hidden pair, renamed' }));
+      expect(r.form.table.id).toBeNull();
+      expect(r.tableId).toBeNull();
+      expect(JSON.stringify(r)).not.toContain(created.tableId);
+      // the owner still gets the real id
+      expect(ok(await call(as(owner), 'update_form', { id: created.id, title: 'Hidden pair, again' })).tableId).toBe(created.tableId);
+    });
+
     it('validation, roles and the paired table\'s own access', async () => {
       fails(await call(as(editor), 'update_form', { id: ids.feedback }), 'nothing to change');
       fails(await call(as(editor), 'update_form', { id: ids.requests, title: 'T' }), 'not a form');
@@ -390,6 +420,14 @@ describe('MCP builders: forms, table columns and views, canvas -> board (real PG
       expect(renamed.view).toMatchObject({ id: viewId, name: 'Not done', rowHeight: 'tall', columns: { hidden: ['estimate'] } });
       expect((await tables.getTableSnapshot(t)).views.find((v) => v.id === viewId)?.filter.rules).toHaveLength(1);
 
+      const asKanban = ok(await call(as(editor), 'orbia_table_save_view', { id: t, viewId, layout: 'kanban', groupBy: 'state' }));
+      expect(asKanban.view).toMatchObject({ id: viewId, layout: 'kanban', groupBy: 'state' });
+      const backToTable = ok(await call(as(editor), 'orbia_table_save_view', { id: t, viewId, layout: 'table' }));
+      expect('layout' in (backToTable.view as Record<string, unknown>)).toBe(false);
+      expect('groupBy' in (backToTable.view as Record<string, unknown>)).toBe(false);
+
+      fails(await call(as(editor), 'orbia_table_save_view', { id: t, name: 'Bad kanban', layout: 'kanban', groupBy: 'task' }), 'status or single select');
+      fails(await call(as(editor), 'orbia_table_save_view', { id: t, name: 'Ghost groupBy', layout: 'kanban', groupBy: 'nope' }), 'has no column nope');
       fails(await call(as(editor), 'orbia_table_save_view', { id: t }), 'name is required');
       fails(await call(as(editor), 'orbia_table_save_view', { id: t, viewId }), 'nothing to change');
       fails(await call(as(editor), 'orbia_table_save_view', { id: t, name: 'Bad', sort: [{ column: 'nope', dir: 'asc' }] }), 'has no column nope');

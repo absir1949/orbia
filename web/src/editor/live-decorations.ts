@@ -146,7 +146,8 @@ export function touches(selection: readonly Span[], from: number, to: number): b
  */
 export function revealsBlock(selection: readonly Span[], from: number, to: number): boolean {
   for (const range of selection) {
-    if (range.from === range.to ? range.from >= from && range.from <= to : range.from >= from && range.to <= to) return true;
+    if (range.from < from || range.to > to) continue;
+    if (range.from === range.to || range.from > from || range.to < to) return true;
   }
   return false;
 }
@@ -361,6 +362,13 @@ export function computeInlineSpecs({ doc, tree, selection, ranges, live }: Compu
             }
             return false;
           }
+
+          // `\.` `\*` `\#`: a backslash escape is a marker like `**`, its
+          // backslash folds in live mode and the punctuation stays as text.
+          case 'Escape':
+            if (verbatim(node)) return false;
+            if (live && node.to - node.from === 2 && doc.sliceString(node.from, node.from + 1) === '\\') hide(node.from, node.from + 1);
+            return false;
 
           case 'EmphasisMark':
           case 'StrikethroughMark':

@@ -47,7 +47,11 @@ export function useTableCollab(pageId: string, collabUrl: string, collabParams?:
 
   useEffect(() => {
     const doc = new Y.Doc();
-    const provider = new WebsocketProvider(collabUrl, pageId, doc, collabParams ? { params: collabParams } : undefined);
+    const provider = new WebsocketProvider(collabUrl, pageId, doc, {
+      // Tab broadcasts are keyed only by page. Keep all exchanges on the authenticated socket.
+      disableBc: true,
+      params: authUser && !collabParams?.share ? { ...collabParams, offlineOwner: authUser.id } : collabParams,
+    });
     const user = authUser ? resolveAuthedIdentity(authUser, PALETTE) : anonUser();
     provider.awareness.setLocalStateField('user', user);
 
@@ -69,7 +73,7 @@ export function useTableCollab(pageId: string, collabUrl: string, collabParams?:
       doc.destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- params are serialized into the key
-  }, [pageId, collabUrl, JSON.stringify(collabParams ?? null)]);
+  }, [pageId, collabUrl, JSON.stringify(collabParams ?? null), authUser?.id]);
 
   return session;
 }
@@ -169,6 +173,8 @@ export interface TableUndoControls {
   redo: () => void;
   canUndo: boolean;
   canRedo: boolean;
+  stopCapturing: () => void;
+  runIsolated: (fn: () => void) => () => boolean;
 }
 
 /** Cmd+Z / Cmd+Shift+Z state for the toolbar, driven by the UndoManager's own events. */
@@ -194,8 +200,36 @@ export function useTableUndo(undoManager: Y.UndoManager | null): TableUndoContro
 
   const undo = useCallback(() => undoManager?.undo(), [undoManager]);
   const redo = useCallback(() => undoManager?.redo(), [undoManager]);
+  const stopCapturing = useCallback(() => undoManager?.stopCapturing(), [undoManager]);
 
-  return { undo, redo, canUndo: state.canUndo, canRedo: state.canRedo };
+  // Isolates a discrete action (e.g. a Kanban move) from the 400 ms capture window
+  // and guards toast Undo so it never double-undoes after Cmd+Z or a later edit.
+  const runIsolated = useCallback(
+    (fn: () => void) => {
+      if (!undoManager) {
+        fn();
+        return () => false;
+      }
+      undoManager.stopCapturing();
+      const beforeTop = undoManager.undoStack[undoManager.undoStack.length - 1];
+      fn();
+      const afterTop = undoManager.undoStack[undoManager.undoStack.length - 1];
+      undoManager.stopCapturing();
+      const created = afterTop && afterTop !== beforeTop ? afterTop : null;
+      return () => {
+        if (!created) return false;
+        if (undoManager.undoStack[undoManager.undoStack.length - 1] !== created) return false;
+        undoManager.undo();
+        return true;
+      };
+    },
+    [undoManager],
+  );
+
+  return useMemo(
+    () => ({ undo, redo, canUndo: state.canUndo, canRedo: state.canRedo, stopCapturing, runIsolated }),
+    [undo, redo, state.canUndo, state.canRedo, stopCapturing, runIsolated],
+  );
 }
 
 export type TableConnectionStatus = 'connecting' | 'connected' | 'offline';

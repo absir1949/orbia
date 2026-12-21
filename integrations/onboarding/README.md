@@ -36,9 +36,9 @@ An external agent can answer from the same pages: connect Claude Code, Cursor, O
 - Folio does not record questions without an answer for an external agent. That tool exists only in the built-in assistant.
 - The `.agent` pages are not visible to external agents. Put the rules in an ordinary page, `agent-pages/agent-playbook.md` in this folder, and say in the client's rule or system prompt: *Read the page "Agent playbook" first.* That also lets the team edit the rules in the browser.
 
-## Try the shape on the public demo
+## No public demo
 
-<https://demo.foliowiki.online>, pick Sam on the sign-in screen. The demo is a handbook for Folio itself. Look at how a space is organised: the tree of pages, a table with a form, a whiteboard, and the `.agent` folder in the handbook space (Sam is an administrator there, so it is visible). The built-in assistant and API tokens are switched off on the demo, so you can read the setup but not ask the assistant. The login is shared and the data resets every 24 hours: do not enter personal data.
+Orbia does not publish a public demo. <https://demo.foliowiki.online> is the upstream Folio demo, not this project. Look at a space on your own Orbia: the page tree, a table with a form, a whiteboard, and the `.agent` folder if you are an administrator.
 
 ## Files
 

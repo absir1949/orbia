@@ -34,16 +34,9 @@ codex mcp add folio --url https://your-folio.example.com/mcp
 codex mcp login folio
 ```
 
-## Try it on the public demo
+## No public demo
 
-The demo does not issue personal tokens. Use the OAuth route and sign in as Sam:
-
-```bash
-codex mcp add folio-demo --url https://demo.foliowiki.online/mcp
-codex mcp login folio-demo
-```
-
-The demo login is shared and its data resets every 24 hours. Do not connect an agent that has a shell or your own keys, and do not enter personal data.
+Orbia does not publish a public demo. <https://demo.foliowiki.online> is the upstream Folio demo, not this project. Connect Codex to your own Orbia.
 
 ## Notes
 

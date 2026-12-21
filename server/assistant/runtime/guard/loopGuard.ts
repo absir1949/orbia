@@ -47,7 +47,8 @@ const REASONS: Record<LoopKind, string> = {
 };
 
 /** The tools that change something (mcp.ts MCP_WRITE_TOOL_NAMES): by their verbs, so this module stays free of the MCP server. */
-const WRITE_TOOL_PATTERN = /^(create_|update_|move_|add_|reply_|save_|set_|rename_|convert_|publish_|board_ops$|orbia_table_(insert|update|delete|add|create|save))/;
+const WRITE_TOOL_PATTERN =
+  /^(create_|update_|move_|delete_|add_|reply_|save_|set_|rename_|convert_|publish_|append_journal$|board_ops$|resolve_comment$|orbia_table_(insert|update|delete|add|create|save))/;
 
 export function createLoopGuard(options: LoopGuardOptions = {}): LoopGuard {
   const repeatThreshold = options.repeatThreshold ?? 3;

@@ -7,6 +7,7 @@ import {
   ClipboardList,
   ExternalLink,
   FileText,
+  FilePlus,
   FolderTree,
   GitBranch,
   Globe,
@@ -36,10 +37,11 @@ import { emptySearchQuery, formatSearchQuery } from '@shared/searchQuery';
 import { api, type TreeResponse } from '../api';
 import { useApiErrorText } from '../errorText';
 import { useActiveFolderPath, useActivePageId, useLocalStorage } from '../hooks';
-import { useSpaceRole } from '../auth/AuthProvider';
+import { useAuth, useSpaceRole } from '../auth/AuthProvider';
 import { canEditContent, canManageMembers } from '../auth/roles';
 import { UserMenu } from '../auth/UserMenu';
 import { useToast } from '../ui/Toast';
+import { useNewPageOpenState } from '../routes/newPage';
 import { OfflineUnsupportedError, createPageOfflineAware, treeOfflineAware } from '../offline/createPage';
 import { listLocalPages } from '../offline/localPages';
 import { mergeLocalPages } from '../offline/treeMerge';
@@ -61,12 +63,14 @@ import { RowIconBox, kindIconProps } from './PageGlyph';
 import { SectionLabel } from './SectionLabel';
 import { MembersDialog } from './MembersDialog';
 import { ConnectGitDialog } from './ConnectGitDialog';
+import { GitTokenDialog } from './GitTokenDialog';
 import { ImageStorageDialog } from './ImageStorageDialog';
 import { ScanSettingsDialog } from './ScanSettingsDialog';
 import { AgentSettingsDialog } from './AgentSettingsDialog';
+import { NewPageModeDialog } from './NewPageModeDialog';
 import { ReviewQueueButton } from '../review/ReviewQueueButton';
 import { ResetToRemoteDialog } from '../git/ResetToRemoteDialog';
-import { normalizeRepoUrlForDisplay } from './gitRepos';
+import { normalizeRepoUrlForDisplay, takesGitToken } from './gitRepos';
 import { SpaceAssistantKeyDialog } from './SpaceAssistantKeyDialog';
 import { PublishSpaceDialog } from './PublishSpaceDialog';
 import { SidebarResizeHandle } from './SidebarResizeHandle';
@@ -120,6 +124,7 @@ export function Sidebar({ space, desktopCollapsed, mobileOpen, onMobileClose, on
   const showToast = useToast();
   const queryClient = useQueryClient();
   const role = useSpaceRole(space);
+  const authUser = useAuth().user;
   const [managingMembers, setManagingMembers] = useState(false);
   const [editingAssistantKey, setEditingAssistantKey] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -132,9 +137,13 @@ export function Sidebar({ space, desktopCollapsed, mobileOpen, onMobileClose, on
   const [editingScanSettings, setEditingScanSettings] = useState(false);
   // Space setting: do agents write straight into pages or hand their edits over for review (migration 062).
   const [editingAgentSettings, setEditingAgentSettings] = useState(false);
+  const [editingNewPageMode, setEditingNewPageMode] = useState(false);
+  // How a page made with «+» or from a template opens (Reading, Live edit or Source: the space's setting).
+  const openStateFor = useNewPageOpenState(space);
   // "Connect git" on a local space (owner ask, this round) — same admin gate
   // as the rest of this menu, see ConnectGitDialog's own doc comment.
   const [connectingGit, setConnectingGit] = useState(false);
+  const [replacingGitToken, setReplacingGitToken] = useState(false);
   // "Take the version from Git" — same admin gate, see ResetToRemoteDialog.
   const [resettingToRemote, setResettingToRemote] = useState(false);
   // Raw stored value, clamped on every read — guards a corrupted/out-of-range
@@ -214,7 +223,7 @@ export function Sidebar({ space, desktopCollapsed, mobileOpen, onMobileClose, on
     onSuccess: ({ page, local }) => {
       if (local) showToast(t('offline.createdLocally'), 'info');
       else queryClient.invalidateQueries({ queryKey: ['tree', space] });
-      navigate(`/s/${space}/p/${page.id}`);
+      navigate(`/s/${space}/p/${page.id}`, { state: openStateFor(page.kind) });
     },
     onError: (err) =>
       showToast(err instanceof OfflineUnsupportedError ? t('offline.unsupportedKind') : errorText(err, 'sidebar.createPageFailed')),
@@ -408,7 +417,8 @@ export function Sidebar({ space, desktopCollapsed, mobileOpen, onMobileClose, on
                       only for a space that does NOT have one yet. See
                       ConnectGitDialog's doc comment for why this only ever
                       succeeds against an EMPTY remote. */}
-                  {spaceGit && !spaceGit.repoUrl && (
+                  {/* Instance admin only: connecting sends the space's content to a repository of one's choice (restricted pages stay on the server). */}
+                  {spaceGit && !spaceGit.repoUrl && authUser.isAdmin && (
                     <MenuItem
                       icon={<GitBranch size={14} />}
                       onSelect={() => {
@@ -417,6 +427,17 @@ export function Sidebar({ space, desktopCollapsed, mobileOpen, onMobileClose, on
                       }}
                     >
                       {t('sidebar.spaceMenu.connectGit')}
+                    </MenuItem>
+                  )}
+                  {takesGitToken(spaceGit?.repoUrl) && (
+                    <MenuItem
+                      icon={<GitBranch size={14} />}
+                      onSelect={() => {
+                        close();
+                        setReplacingGitToken(true);
+                      }}
+                    >
+                      {t('sidebar.spaceMenu.gitToken')}
                     </MenuItem>
                   )}
                   {/* "Take the version from Git" — owner ask: nobody is ever going to
@@ -505,6 +526,16 @@ export function Sidebar({ space, desktopCollapsed, mobileOpen, onMobileClose, on
                     }}
                   >
                     {t('sidebar.spaceMenu.agentSettings')}
+                  </MenuItem>
+                  {/* How a page made with «+» or from a template opens (Reading, Live edit, Source). Space admins; the API checks the role too. */}
+                  <MenuItem
+                    icon={<FilePlus size={14} />}
+                    onSelect={() => {
+                      close();
+                      setEditingNewPageMode(true);
+                    }}
+                  >
+                    {t('sidebar.spaceMenu.newPageMode')}
                   </MenuItem>
                   {/* Trash round: this space's trash — same /trash page the user
                       menu's admin section opens, pre-filtered to this space.
@@ -702,14 +733,16 @@ export function Sidebar({ space, desktopCollapsed, mobileOpen, onMobileClose, on
             space={space}
             parentPath={templatePickerDir}
             onClose={() => setTemplatePickerDir(null)}
-            onCreated={(page) => navigate(`/s/${space}/p/${page.id}`)}
+            onCreated={(page) => navigate(`/s/${space}/p/${page.id}`, { state: openStateFor(page.kind) })}
           />
         )}
         {editingImageStorage && <ImageStorageDialog space={space} onClose={() => setEditingImageStorage(false)} />}
         {editingScanSettings && <ScanSettingsDialog space={space} onClose={() => setEditingScanSettings(false)} />}
+        {editingNewPageMode && <NewPageModeDialog space={space} onClose={() => setEditingNewPageMode(false)} />}
         {editingAgentSettings && <AgentSettingsDialog space={space} onClose={() => setEditingAgentSettings(false)} />}
 
         {connectingGit && <ConnectGitDialog space={space} onClose={() => setConnectingGit(false)} />}
+        {replacingGitToken && <GitTokenDialog space={space} onClose={() => setReplacingGitToken(false)} />}
 
         {resettingToRemote && <ResetToRemoteDialog space={space} onClose={() => setResettingToRemote(false)} />}
 

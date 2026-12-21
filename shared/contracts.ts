@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { AgentWriteMode } from './proposals.js';
+import type { NewPageMode } from './newPageMode.js';
 
 /** Server port. Vite dev server (4871) proxies /api, /files and /collab here. */
 export const SERVER_PORT = 4870;
@@ -270,6 +271,10 @@ export interface SpaceInfo {
   agentRules?: { used: boolean; pages: number; path?: string; writingRules?: boolean };
   /** Migration 062: 'direct' (agents write at once) or 'review' (their Markdown edits wait for an editor). Absent means direct. */
   agentWriteMode?: AgentWriteMode;
+  /** Migration 071: the space's own default mode for a page just created with «+» or from a template; null/absent = follows the instance default. Every member sees it. */
+  newPageModeOverride?: NewPageMode | null;
+  /** The mode that actually applies to this space: the override, else the instance default (`ORBIA_NEW_PAGE_MODE`, with `FOLIO_NEW_PAGE_MODE` still accepted). The client acts on this one. */
+  newPageMode?: NewPageMode;
 }
 
 // ---------- scan settings (Obsidian vault compatibility, wave 1a) ----------
@@ -1245,6 +1250,9 @@ export interface AccessLogEntry {
     | 'access.group_revoke'
     | 'space.visibility'
     | 'space.public_settings'
+    | 'space.export'
+    | 'space.git_connected'
+    | 'git.restricted_renamed'
     | 'group.create'
     | 'group.update'
     | 'group.archive'
@@ -1270,6 +1278,24 @@ export interface UserAccessResponse {
 
 /** A page title is written as the file's `# ` line: a line break in it would put the rest into the body. */
 const SINGLE_LINE = /^[^\r\n]*$/;
+
+const CROCKFORD_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+/** Client page ids (offline creation, the Teams composer) are ULIDs minted after this moment. */
+export const CLIENT_ID_MIN_TIME_MS = Date.UTC(2026, 8, 1);
+/** ...and not further ahead of the server's clock than this (a device with a wrong clock stays local, nothing is lost). */
+export const CLIENT_ID_MAX_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** The 48-bit timestamp of a ULID (its first ten characters), in ms. The caller has checked the alphabet. */
+export function ulidTimeMs(id: string): number {
+  let ms = 0;
+  for (let i = 0; i < 10; i++) ms = ms * 32 + CROCKFORD_ALPHABET.indexOf(id[i]);
+  return ms;
+}
+
+function ulidTimestampInRange(id: string): boolean {
+  const ms = ulidTimeMs(id);
+  return ms >= CLIENT_ID_MIN_TIME_MS && ms <= Date.now() + CLIENT_ID_MAX_AHEAD_MS;
+}
 
 export const createPageBodySchema = z.object({
   space: z.string(),
@@ -1318,6 +1344,12 @@ export const createPageBodySchema = z.object({
   id: z
     .string()
     .regex(/^[0-9A-HJKMNP-TV-Z]{26}$/, 'id must be a ULID')
+    // A real client id carries the time it was minted at. Ids that the server itself derives from a space and a path
+    // (stableUlid, a hash masked to look like a ULID) spread over thousands of years, so they almost never fall in
+    // the window below: refusing them with the SAME message as a malformed id, before any lookup, keeps the 409/201
+    // answer of this route from being a probe for those ids. The lower bound is fixed (before offline creation
+    // shipped), not "now minus N days": a page that sat offline for months must still sync.
+    .refine((id) => ulidTimestampInRange(id), 'id must be a ULID')
     .optional(),
   ydocState: z
     .string()
@@ -1538,6 +1570,9 @@ export type SaveConfluenceCredentialBody = z.infer<typeof saveConfluenceCredenti
  * 'basic' is the same as 'cloud' in saved credentials; the mapping lives in
  * one place on the server (confluenceImport.ts).
  */
+export const confluenceTargetSpaceModeSchema = z.enum(['existing', 'new']);
+export type ConfluenceTargetSpaceMode = z.infer<typeof confluenceTargetSpaceModeSchema>;
+
 export const confluenceImportRequestSchema = z
   .object({
     pageUrl: z.string().min(1),
@@ -1548,6 +1583,8 @@ export const confluenceImportRequestSchema = z
     /** Save the entered credentials for this host (works only together with auth). */
     save: z.boolean().optional(),
     targetSpace: z.string().optional(),
+    /** Explicit mode so existing-space imports never silently create a space and new-space imports never probe private slugs. */
+    targetSpaceMode: confluenceTargetSpaceModeSchema.optional(),
     targetPath: z.string().default(''),
     includeChildren: z.boolean().default(true),
   })
@@ -1637,8 +1674,10 @@ export const accessBulkChangeSchema = z.object({
   /** null = revoke */
   role: spaceRoleSchema.nullable(),
 });
+export const ACCESS_BULK_MAX_CHANGES = 100;
+
 export const accessBulkBodySchema = z.object({
-  changes: z.array(accessBulkChangeSchema).min(1),
+  changes: z.array(accessBulkChangeSchema).min(1).max(ACCESS_BULK_MAX_CHANGES),
   /** Round 27 §2.5: optional reason for a self-grant, shown in the access-log feed if provided. */
   reason: z.string().optional(),
 });
@@ -1988,6 +2027,8 @@ export interface FolioConfig {
   defaultRepoUrl: string | null;
   /** true when "Connect with GitHub" (OAuth App, github.com only) is configured on this instance — see server/auth/githubConnect.ts. */
   githubOAuth: boolean;
+  /** The instance default for how a new page opens (`ORBIA_NEW_PAGE_MODE`, with `FOLIO_NEW_PAGE_MODE` still accepted); a space may override it. */
+  newPageMode: NewPageMode;
 }
 
 /** POST /api/git/branches — the branches of a remote repository for the create-space dialog. */
@@ -2017,6 +2058,13 @@ export const connectSpaceGitBodySchema = z.object({
   token: z.string().optional(),         // an https token; kept outside git, not logged (as for createSpaceGit)
 });
 export type ConnectSpaceGitBody = z.infer<typeof connectSpaceGitBodySchema>;
+
+/**
+ * PUT /api/spaces/:space/git/token — space admin, cookie-only, 204. Replaces the https token of a space that
+ * already has an http(s) repository (400 otherwise); the token must pass a dry-run push before it is stored (400
+ * and the old token kept otherwise). An empty token removes the stored one. Never returned by the API.
+ */
+export const setSpaceGitTokenBodySchema = z.object({ token: z.string().trim().max(5000) });
 
 // ---------- API tokens and MCP (round 7) ----------
 
@@ -2500,6 +2548,9 @@ export const tableFilterRuleSchema = z.object({
   value: z.unknown().optional(),
 });
 
+export const tableViewLayoutSchema = z.enum(['table', 'kanban']);
+export type TableViewLayout = z.infer<typeof tableViewLayoutSchema>;
+
 export const tableViewSchema = z.object({
   id: z.string(),
   name: z.string().min(1),
@@ -2516,6 +2567,8 @@ export const tableViewSchema = z.object({
   }).default({ op: 'and', rules: [] }),
   frozen: z.number().int().min(0).max(4).default(0),
   rowHeight: z.enum(['short', 'medium', 'tall']).default('short'),
+  layout: tableViewLayoutSchema.optional(),
+  groupBy: z.string().optional(),
 });
 export type TableView = z.infer<typeof tableViewSchema>;
 
@@ -2992,6 +3045,8 @@ export const sendAssistantMessageBodySchema = z.object({
   advisorId: z.string().trim().max(64).nullable().optional(),
   kind: z.enum(['discussion', 'session', 'steward']).optional(),
   linkedPageIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+  /** The user's local date, YYYY-MM-DD (the journal's "today"); the model is told it. Anything else is ignored. */
+  localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined),
 });
 export type SendAssistantMessageBody = z.infer<typeof sendAssistantMessageBodySchema>;
 
@@ -3419,11 +3474,16 @@ export interface NotificationListResponse {
 }
 
 /**
- * POST /api/access-requests — the requester asks for access to the space where they hit a 403. With `pageId` the
- * request is for one restricted page of that space and goes to the owners of its restrictions.
+ * POST /api/access-requests — the requester asks for access to a space (or one restricted page of it).
+ * Always answers 202 with an opaque `{ ok: true }` so unknown slugs/pages are indistinguishable from private ones
+ * (409 only when the caller already has access).
  */
 export const createAccessRequestBodySchema = z.object({ space: z.string().min(1), pageId: z.string().min(1).optional() });
 export type CreateAccessRequestBody = z.infer<typeof createAccessRequestBodySchema>;
+
+export interface CreateAccessRequestResponse {
+  ok: true;
+}
 
 /**
  * POST /api/access-requests/:id/decision — the administrator's decision.
@@ -3664,10 +3724,10 @@ export const ARTIFACT_LIMITS = {
 
 export const artifactTypeSchema = z.enum(['html', 'react', 'svg', 'markdown', 'mermaid', 'canvas-tsx', 'embed']);
 export type ArtifactType = z.infer<typeof artifactTypeSchema>;
-export const artifactOriginSchema = z.enum(['claude', 'cursor', 'url', 'upload', 'other']);
+export const artifactOriginSchema = z.enum(['claude', 'cursor', 'codex', 'gemini', 'google-one', 'url', 'upload', 'other']);
 export type ArtifactOrigin = z.infer<typeof artifactOriginSchema>;
-/** What an artifact expects from its host. Folio provides only 'storage'; the rest → "works partially" banner. */
-export const artifactCapabilitySchema = z.enum(['storage', 'claude', 'network', 'connectors']);
+/** What an artifact expects from its host. Signed-in readers can also grant 'folio' access; the rest → "works partially" banner. */
+export const artifactCapabilitySchema = z.enum(['storage', 'folio', 'claude', 'network', 'connectors']);
 export type ArtifactCapability = z.infer<typeof artifactCapabilitySchema>;
 
 /** Top-level keys of artifact.yaml that are NOT page properties. */

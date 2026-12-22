@@ -28,7 +28,12 @@ import type {
   CreateAgentRoutineBody,
   EnsureJournalBody,
   EnsureJournalResponse,
+  CreateJournalNodeBody,
   JournalListResponse,
+  JournalNode,
+  JournalStreamResponse,
+  MoveJournalNodeBody,
+  UpdateJournalNodeBody,
   ResolveActionGateBody,
   RunAgentRoutineResponse,
   UpdateAgentBody,
@@ -1846,5 +1851,43 @@ export const api = {
     request<AppendJournalResponse>(`/api/spaces/${encodeURIComponent(space)}/journals/append`, {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+
+  // ---------- native outliner journal nodes (`/api/journal/*`) ----------
+
+  /** GET /api/journal/stream — continuous daily outliner stream with live linked task states. */
+  getJournalStream: (params?: { from?: string; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.from) qs.set('from', params.from);
+    if (params?.limit !== undefined) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<JournalStreamResponse>(`/api/journal/stream${suffix}`);
+  },
+
+  /** POST /api/journal/nodes — create a new outline node. */
+  createJournalNode: (body: CreateJournalNodeBody) =>
+    request<JournalNode>('/api/journal/nodes', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  /** PATCH /api/journal/nodes/:id — update content, todo status, fold state, or task link. */
+  updateJournalNode: (id: string, body: UpdateJournalNodeBody) =>
+    request<JournalNode>(`/api/journal/nodes/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  /** POST /api/journal/nodes/:id/move — reparent, reorder, or move a node + subtree across days. */
+  moveJournalNode: (id: string, body: MoveJournalNodeBody) =>
+    request<JournalNode>(`/api/journal/nodes/${encodeURIComponent(id)}/move`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  /** DELETE /api/journal/nodes/:id — delete a node and its descendants. */
+  deleteJournalNode: (id: string) =>
+    request<{ deleted: true }>(`/api/journal/nodes/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     }),
 };

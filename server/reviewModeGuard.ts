@@ -51,6 +51,10 @@ export const REVIEW_EXEMPT_ROUTES: ReadonlyMap<string, ReviewExemptReason> = new
   ['POST /api/pages/:id/timer', 'not-content'],
   ['POST /api/spaces/:space/timer', 'not-content'],
   ['PUT /api/pages/:id/artifact/state', 'not-content'],
+  ['POST /api/journal/nodes', 'not-content'],
+  ['PATCH /api/journal/nodes/:id', 'not-content'],
+  ['POST /api/journal/nodes/:id/move', 'not-content'],
+  ['DELETE /api/journal/nodes/:id', 'not-content'],
   // read-only
   ['POST /api/pages/validate-recents', 'read-only'],
   ['POST /api/spaces/:space/base/preview', 'read-only'],
@@ -137,6 +141,7 @@ export const REVIEW_EXEMPT_ROUTES: ReadonlyMap<string, ReviewExemptReason> = new
     'PUT /api/assistant/messages/:messageId/feedback',
     'POST /api/assistant/conversations/:conversationId/survey',
     'POST /api/assistant/gates/:gateId/resolve',
+    'POST /api/assistant/conversations',
     'PATCH /api/assistant/conversations/:conversationId',
     'POST /api/assistant/runs',
     'POST /api/assistant/warm',

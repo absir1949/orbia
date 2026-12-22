@@ -4119,3 +4119,73 @@ export interface AppendJournalResponse {
   page: PageMeta;
   created: boolean;
 }
+
+// ---------------------------------------------------------------------------
+// Native Outliner Journal Nodes (PostgreSQL node tree)
+// ---------------------------------------------------------------------------
+
+export const journalTodoStatusSchema = z.enum(['todo', 'done']).nullable();
+export type JournalTodoStatus = z.infer<typeof journalTodoStatusSchema>;
+
+export interface JournalLinkedTask {
+  conversationId: string;
+  title: string;
+  deskStatus: DeskStatus;
+  spaceSlug: string | null;
+}
+
+export interface JournalNode {
+  id: string;
+  date: string;
+  parentId: string | null;
+  position: number;
+  content: string;
+  todoStatus: JournalTodoStatus;
+  collapsed: boolean;
+  taskId: string | null;
+  linkedTask: JournalLinkedTask | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface JournalDayStream {
+  date: string;
+  nodes: JournalNode[];
+}
+
+/** GET /api/journal/stream */
+export interface JournalStreamResponse {
+  /** All dates with at least one node for calendar indicators (YYYY-MM-DD, descending). */
+  dates: string[];
+  days: JournalDayStream[];
+}
+
+/** POST /api/journal/nodes */
+export const createJournalNodeBodySchema = z.object({
+  id: z.string().uuid().optional(),
+  date: journalDateSchema,
+  parentId: z.string().uuid().nullable().optional(),
+  afterNodeId: z.string().uuid().nullable().optional(),
+  beforeNodeId: z.string().uuid().nullable().optional(),
+  content: z.string().max(100_000).optional(),
+  todoStatus: journalTodoStatusSchema.optional(),
+});
+export type CreateJournalNodeBody = z.infer<typeof createJournalNodeBodySchema>;
+
+/** PATCH /api/journal/nodes/:id */
+export const updateJournalNodeBodySchema = z.object({
+  content: z.string().max(100_000).optional(),
+  todoStatus: journalTodoStatusSchema.optional(),
+  collapsed: z.boolean().optional(),
+  taskId: z.string().uuid().nullable().optional(),
+});
+export type UpdateJournalNodeBody = z.infer<typeof updateJournalNodeBodySchema>;
+
+/** POST /api/journal/nodes/:id/move */
+export const moveJournalNodeBodySchema = z.object({
+  date: journalDateSchema,
+  parentId: z.string().uuid().nullable(),
+  afterNodeId: z.string().uuid().nullable().optional(),
+  beforeNodeId: z.string().uuid().nullable().optional(),
+});
+export type MoveJournalNodeBody = z.infer<typeof moveJournalNodeBodySchema>;

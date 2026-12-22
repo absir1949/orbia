@@ -47,7 +47,7 @@ export function buildNotificationPayload(
     const elements: unknown[] = [
       {
         tag: 'markdown',
-        content: lines.join('\n\n') || 'An agent is waiting for your decision on Desk.',
+        content: lines.join('\n\n') || 'An agent is waiting for your decision in Tasks.',
       },
     ];
 
@@ -57,7 +57,7 @@ export function buildNotificationPayload(
         actions: [
           {
             tag: 'button',
-            text: { tag: 'plain_text', content: 'Open Orbia Desk' },
+            text: { tag: 'plain_text', content: 'Open Orbia Tasks' },
             type: 'primary',
             url: deskUrl,
           },

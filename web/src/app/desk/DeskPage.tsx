@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronLeft, ChevronRight, MessageSquare, PanelLeftClose, PanelLeftOpen, Plus, Sparkles, X, Zap } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleDashed, Clock, FileText, PanelLeftClose, PanelLeftOpen, Plus, Sparkles, X } from 'lucide-react';
 import type { ActionGate, AssistantConversationSummary, DeskStatus } from '@shared/contracts';
 import { api } from '../api';
 import { useCustomHeader } from '../Shell';
+import { useLocalStorage } from '../hooks';
 import { NotificationsBell } from '../header/NotificationsBell';
 import { HEADER_ICON_BUTTON } from '../header/PageActionsMenu';
 import { useToast } from '../ui/Toast';
@@ -22,37 +23,53 @@ function formatRelative(iso: string): string {
 }
 
 const ACTIVE_COLUMNS: ReadonlyArray<{
-  key: Exclude<DeskStatus, 'done'>;
+  key: Exclude<DeskStatus, 'waiting' | 'done'>;
   title: string;
   emptyText: string;
-  accentClass: string;
+  dotClass: string;
 }> = [
+  {
+    key: 'inbox',
+    title: 'Inbox',
+    emptyText: 'No tasks yet',
+    dotClass: 'bg-neutral-400',
+  },
   {
     key: 'needs_you',
     title: 'Needs You',
-    emptyText: 'Nothing waiting for your input',
-    accentClass: 'bg-amber-50/40 border-amber-200/60 dark:bg-amber-950/15 dark:border-amber-900/40',
+    emptyText: 'All caught up',
+    dotClass: 'bg-amber-500',
   },
   {
     key: 'to_review',
     title: 'To Review',
-    emptyText: 'No finished deliverables waiting',
-    accentClass: 'bg-neutral-100/80 border-neutral-200/80 dark:bg-white/[0.03] dark:border-white/10',
+    emptyText: 'Nothing to review',
+    dotClass: 'bg-blue-500',
   },
   {
     key: 'running',
     title: 'Running',
-    emptyText: 'No active background runs',
-    accentClass: 'bg-neutral-100/80 border-neutral-200/80 dark:bg-white/[0.03] dark:border-white/10',
+    emptyText: 'No active runs',
+    dotClass: 'bg-emerald-500 animate-pulse',
   },
 ];
 
+/** Allowed drag transitions: Inbox is capture-only (never a drop target); active cards move to Waiting instead of back to Inbox. */
+function canMoveToStatus(from: DeskStatus, to: DeskStatus): boolean {
+  if (from === to || to === 'inbox' || to === 'running' || from === 'running') return false;
+  if (from === 'inbox') return to === 'needs_you' || to === 'done';
+  if (from === 'needs_you') return to === 'waiting' || to === 'done';
+  if (from === 'to_review') return to === 'needs_you' || to === 'waiting' || to === 'done';
+  if (from === 'waiting') return to === 'needs_you' || to === 'done';
+  return false;
+}
+
 /**
- * Space Desk (`/s/:space/desk`): attention-priority live view of all active
- * Discussions and Sessions in this space.
+ * Global & Space Desk (`/s/:space/desk`): unified workbench of Inbox items,
+ * active Discussions, and Agent tasks across all spaces (default) or the current space.
  *
- * Column order strictly follows human attention priority:
- *   1. Needs You  2. To Review  3. Running  4. Done (collapsed by default)
+ * Column order:
+ *   1. Inbox (capture for later)  2. Needs You  3. To Review  4. Running  5. Done (collapsed)
  */
 export function DeskPage() {
   const { space = '' } = useParams<{ space: string }>();
@@ -60,6 +77,21 @@ export function DeskPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const chrome = useCustomHeader();
+  const [scope, setScope] = useLocalStorage<'all' | 'space'>('orbia:desk-scope', 'all');
+  const [newTaskOpen, setNewTaskOpen] = useState(false);
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskNotes, setNewTaskNotes] = useState('');
+  const [newTaskSpace, setNewTaskSpace] = useState(space);
+  const [spaceMenuOpen, setSpaceMenuOpen] = useState(false);
+  const [draggingItem, setDraggingItem] = useState<{
+    id: string;
+    from: DeskStatus;
+    anchorLeft: number;
+    anchorTop: number;
+  } | null>(null);
+  const [dragOverCol, setDragOverCol] = useState<DeskStatus | null>(null);
+  const newTaskTitleRef = useRef<HTMLInputElement>(null);
+  const [waitingExpanded, setWaitingExpanded] = useState(false);
   const [doneExpanded, setDoneExpanded] = useState(false);
   const [activeGateModal, setActiveGateModal] = useState<{
     gate: ActionGate;
@@ -67,6 +99,43 @@ export function DeskPage() {
     sourceTitle: string;
     sourceKind: 'discussion' | 'session' | 'steward';
   } | null>(null);
+
+  useEffect(() => {
+    setNewTaskSpace(space);
+  }, [space]);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== 'c') return;
+      if (newTaskOpen || activeGateModal) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]') || target.isContentEditable)) {
+        return;
+      }
+      e.preventDefault();
+      setNewTaskSpace(space);
+      setNewTaskOpen(true);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [newTaskOpen, activeGateModal, space]);
+
+  useEffect(() => {
+    if (!newTaskOpen) {
+      setSpaceMenuOpen(false);
+      return;
+    }
+    newTaskTitleRef.current?.focus();
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        if (spaceMenuOpen) setSpaceMenuOpen(false);
+        else setNewTaskOpen(false);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [newTaskOpen, spaceMenuOpen]);
 
   const agentsQuery = useQuery({
     queryKey: ['agents'],
@@ -99,11 +168,48 @@ export function DeskPage() {
     onError: (err) => toast(err instanceof Error ? err.message : 'Failed to resolve decision', 'error'),
   });
 
+  const spacesQuery = useQuery({
+    queryKey: ['spaces'],
+    queryFn: () => (typeof api.listSpaces === 'function' ? api.listSpaces() : Promise.resolve({ spaces: [] })),
+    staleTime: 60_000,
+  });
+  const spaceNameMap = useMemo(
+    () => new Map((spacesQuery.data?.spaces ?? []).map((s) => [s.slug, s.name])),
+    [spacesQuery.data],
+  );
+  const currentSpaceLabel = spaceNameMap.get(space) ?? space;
+
   const deskQuery = useQuery({
-    queryKey: ['assistant', 'conversations', space],
-    queryFn: () => api.listSpaceDeskItems(space),
+    queryKey: scope === 'all' ? ['assistant', 'conversations', 'all'] : ['assistant', 'conversations', space],
+    queryFn: () =>
+      scope === 'all' && typeof api.listAllDeskItems === 'function'
+        ? api.listAllDeskItems()
+        : api.listSpaceDeskItems(space),
     enabled: Boolean(space),
     refetchInterval: 10_000,
+  });
+
+  const createTask = useMutation({
+    mutationFn: (body: { title: string; space: string; deskStatus: 'inbox' | 'needs_you'; openAfter?: boolean; initialNotes?: string }) =>
+      api.createDeskItem({
+        title: body.title,
+        space: body.space,
+        deskStatus: body.deskStatus,
+      }),
+    onSuccess: (created, vars) => {
+      setNewTaskOpen(false);
+      setNewTaskTitle('');
+      setNewTaskNotes('');
+      void queryClient.invalidateQueries({ queryKey: ['assistant', 'conversations'] });
+      if (vars.openAfter) {
+        navigate(`/s/${encodeURIComponent(created.spaceSlug || vars.space)}/tasks/${encodeURIComponent(created.conversationId)}`, {
+          state: vars.initialNotes ? { initialDraft: vars.initialNotes } : undefined,
+        });
+      }
+    },
+    onError: (err) => {
+      toast(err instanceof Error ? err.message : 'Failed to create task', 'error');
+    },
   });
 
   const updateStatus = useMutation({
@@ -120,24 +226,61 @@ export function DeskPage() {
 
   const grouped = useMemo(() => {
     const map: Record<DeskStatus, AssistantConversationSummary[]> = {
+      inbox: [],
       needs_you: [],
       to_review: [],
       running: [],
+      waiting: [],
       done: [],
     };
     for (const item of deskQuery.data?.items ?? []) {
+      if (item.kind === 'steward') continue;
+      if (scope === 'space' && item.spaceSlug && item.spaceSlug !== space) continue;
       const status: DeskStatus = item.activeRunId ? 'running' : (item.deskStatus ?? 'needs_you');
       map[status].push(item);
     }
     return map;
-  }, [deskQuery.data]);
+  }, [deskQuery.data, scope, space]);
 
-  const openThread = (conversationId: string) => {
-    navigate(`/s/${encodeURIComponent(space)}/desk/${encodeURIComponent(conversationId)}`);
+  const openThread = (conversationId: string, itemSpace?: string | null) => {
+    const targetSpace = itemSpace || space;
+    navigate(`/s/${encodeURIComponent(targetSpace)}/tasks/${encodeURIComponent(conversationId)}`);
   };
 
-  const openNewDiscussion = () => {
-    navigate(`/s/${encodeURIComponent(space)}/desk/new`);
+  const openNewTaskModal = () => {
+    setNewTaskSpace(space);
+    setNewTaskOpen(true);
+  };
+
+  const submitNewTask = (mode: 'inbox' | 'discuss') => {
+    const title = newTaskTitle.trim();
+    const notes = newTaskNotes.trim();
+    const targetSpace = newTaskSpace || space;
+    if (!title || createTask.isPending) return;
+    if (mode === 'discuss') {
+      createTask.mutate({
+        title,
+        space: targetSpace,
+        deskStatus: 'needs_you',
+        openAfter: true,
+        initialNotes: notes || undefined,
+      });
+    } else {
+      createTask.mutate({
+        title,
+        space: targetSpace,
+        deskStatus: 'inbox',
+      });
+    }
+  };
+
+  const handleDropToColumn = (targetStatus: DeskStatus) => {
+    if (!draggingItem) return;
+    const { id, from } = draggingItem;
+    setDraggingItem(null);
+    setDragOverCol(null);
+    if (!canMoveToStatus(from, targetStatus)) return;
+    updateStatus.mutate({ id, deskStatus: targetStatus });
   };
 
   return (
@@ -157,44 +300,114 @@ export function DeskPage() {
               {chrome.collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
             </button>
           )}
-          <h1 className="shrink-0 text-[14px] font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">Desk</h1>
-          <span className="hidden truncate text-xs text-neutral-400 sm:inline dark:text-neutral-500">
-            Active discussions and agent work, ordered by what needs you first
-          </span>
+          <h1 className="shrink-0 text-[14px] font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">Tasks</h1>
+          <div
+            role="group"
+            aria-label="Tasks scope"
+            className="inline-flex shrink-0 items-center rounded-lg bg-neutral-100 p-0.5 text-xs dark:bg-white/[0.06]"
+          >
+            <button
+              type="button"
+              onClick={() => setScope('all')}
+              className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                scope === 'all'
+                  ? 'bg-white text-neutral-900 shadow-2xs dark:bg-neutral-800 dark:text-white'
+                  : 'text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200'
+              }`}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              onClick={() => setScope('space')}
+              className={`max-w-[140px] truncate rounded-md px-2.5 py-1 font-medium transition-colors ${
+                scope === 'space'
+                  ? 'bg-white text-neutral-900 shadow-2xs dark:bg-neutral-800 dark:text-white'
+                  : 'text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200'
+              }`}
+            >
+              {currentSpaceLabel}
+            </button>
+          </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
-            onClick={openNewDiscussion}
+            onClick={openNewTaskModal}
+            title="New Task (C)"
             className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
           >
             <Plus className="h-3.5 w-3.5" />
-            New Discussion
+            <span>New Task</span>
+            <kbd aria-hidden="true" className="ml-0.5 rounded bg-white/15 px-1 py-px font-mono text-[10px] leading-tight text-white/80 dark:bg-black/10 dark:text-neutral-600">
+              C
+            </kbd>
           </button>
           {chrome && <NotificationsBell />}
         </div>
       </header>
 
-      {/* Columns */}
-      <div className="min-h-0 flex-1 overflow-auto p-5">
+      {/* Columns — borderless Linear-style board */}
+      <div className="min-h-0 flex-1 overflow-auto bg-[#fafafa] px-5 py-4 dark:bg-neutral-950">
         {deskQuery.isLoading ? (
-          <div className="p-4 text-sm text-neutral-400">Loading Desk…</div>
+          <div className="p-4 text-sm text-neutral-400">Loading Tasks…</div>
         ) : (
-          <div className="flex min-h-full items-start gap-3.5">
+          <div className="flex min-h-full items-stretch gap-5">
             {ACTIVE_COLUMNS.map((col) => {
               const items = grouped[col.key];
+              const canDropHere = Boolean(draggingItem && canMoveToStatus(draggingItem.from, col.key));
+              const isDropTarget = canDropHere && dragOverCol === col.key;
               return (
                 <div
                   key={col.key}
-                  className={`flex min-w-[250px] flex-1 flex-col rounded-xl border p-2.5 ${col.accentClass}`}
+                  onDragOver={(e) => {
+                    if (!canDropHere) return;
+                    e.preventDefault();
+                    if (dragOverCol !== col.key) setDragOverCol(col.key);
+                  }}
+                  onDragLeave={(e) => {
+                    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                    if (dragOverCol === col.key) setDragOverCol(null);
+                  }}
+                  onDrop={(e) => {
+                    if (!canDropHere) return;
+                    e.preventDefault();
+                    handleDropToColumn(col.key);
+                  }}
+                  className={`flex min-w-[252px] flex-1 flex-col rounded-xl transition-colors ${
+                    isDropTarget ? 'bg-neutral-200/50 ring-1 ring-neutral-900/15 dark:bg-white/[0.05] dark:ring-white/25' : ''
+                  }`}
                 >
-                  <div className="mb-2.5 flex items-center justify-between px-1.5">
-                    <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-200">{col.title}</span>
-                    <span className="text-[11px] font-medium text-neutral-400">{items.length}</span>
+                  {/* Column header */}
+                  <div className="mb-3 flex items-center justify-between px-1">
+                    <div className="flex items-center gap-2">
+                      {col.key === 'inbox' ? (
+                        <CircleDashed className="h-3.5 w-3.5 text-neutral-400" />
+                      ) : (
+                        <span className={`h-2 w-2 rounded-full ${col.dotClass}`} aria-hidden="true" />
+                      )}
+                      <span className="text-[12.5px] font-medium text-neutral-700 dark:text-neutral-200">{col.title}</span>
+                      {items.length > 0 && (
+                        <span className="text-[11.5px] tabular-nums text-neutral-400 dark:text-neutral-500">
+                          {items.length}
+                        </span>
+                      )}
+                    </div>
+                    {col.key === 'inbox' && (
+                      <button
+                        type="button"
+                        onClick={openNewTaskModal}
+                        title="Add task to Inbox (C)"
+                        aria-label="Add task to Inbox"
+                        className="rounded-md p-1 text-neutral-400 transition-colors hover:bg-neutral-200/70 hover:text-neutral-800 dark:hover:bg-white/10 dark:hover:text-neutral-200"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
 
                   {items.length === 0 ? (
-                    <div className="px-2 py-6 text-center text-xs text-neutral-400 dark:text-neutral-500">
+                    <div className="flex min-h-[120px] items-center justify-center rounded-xl border border-dashed border-neutral-200/70 px-3 text-center text-xs text-neutral-400/80 dark:border-white/[0.07] dark:text-neutral-600">
                       {col.emptyText}
                     </div>
                   ) : (
@@ -204,7 +417,9 @@ export function DeskPage() {
                         const gateAgent = gate ? (agentMap.get(gate.agentId ?? 'host') ?? null) : null;
                         const gateAgentName = gateAgent?.name ?? (gate?.agentId || 'Host');
                         const gateAgentColor = gateAgent?.color ?? '#2563eb';
-                        const sourceTitle = item.title || (item.kind === 'session' ? 'Routine task' : 'Untitled discussion');
+                        const sourceTitle = item.title || (item.kind === 'session' ? 'Routine task' : 'Untitled task');
+                        const linkedCount = item.linkedPageIds?.length ?? 0;
+                        const spaceLabel = scope === 'all' && item.spaceSlug ? (spaceNameMap.get(item.spaceSlug) ?? item.spaceSlug) : null;
                         const handleCardClick = () => {
                           if (gate) {
                             setActiveGateModal({
@@ -214,35 +429,52 @@ export function DeskPage() {
                               sourceKind: item.kind ?? 'discussion',
                             });
                           } else {
-                            openThread(item.conversationId);
+                            openThread(item.conversationId, item.spaceSlug);
                           }
                         };
                         return (
-                        <div
-                          key={item.conversationId}
-                          onClick={handleCardClick}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              handleCardClick();
-                            }
-                          }}
-                          className={`group cursor-pointer rounded-lg border p-3 shadow-[0_1px_2px_rgb(0_0_0/0.03)] transition-colors ${
-                            gate
-                              ? 'border-amber-300/80 bg-white hover:border-amber-400 dark:border-amber-500/35 dark:bg-neutral-900 dark:hover:border-amber-400/60'
-                              : 'border-neutral-200/90 bg-white hover:border-neutral-400 dark:border-white/10 dark:bg-neutral-900 dark:hover:border-white/25'
-                          }`}
-                        >
-                          <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-neutral-400">
-                            {gate ? (
-                              <div className="flex min-w-0 items-center gap-2">
-                                <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
+                          <div
+                            key={item.conversationId}
+                            draggable={col.key !== 'running'}
+                            onDragStart={(e) => {
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const panelWidth = 264;
+                              const panelHeight = 256;
+                              const anchorLeft = Math.min(rect.right + 16, window.innerWidth - panelWidth - 16);
+                              const idealTop = rect.top + rect.height / 2 - panelHeight / 2;
+                              const anchorTop = Math.max(64, Math.min(idealTop, window.innerHeight - panelHeight - 16));
+                              setDraggingItem({ id: item.conversationId, from: col.key, anchorLeft, anchorTop });
+                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.setData('text/plain', item.conversationId);
+                            }}
+                            onDragEnd={() => {
+                              setDraggingItem(null);
+                              setDragOverCol(null);
+                            }}
+                            onClick={handleCardClick}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleCardClick();
+                              }
+                            }}
+                            className={`group cursor-pointer rounded-xl bg-white px-3.5 py-3 shadow-[0_1px_2px_rgba(0,0,0,0.03)] ring-1 transition-all duration-150 hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] dark:bg-neutral-900/90 ${
+                              draggingItem?.id === item.conversationId ? 'opacity-35' : ''
+                            } ${
+                              gate
+                                ? 'ring-amber-400/60 hover:ring-amber-500/80 dark:ring-amber-500/40 dark:hover:ring-amber-400/70'
+                                : 'ring-black/[0.06] hover:ring-black/[0.14] dark:ring-white/[0.08] dark:hover:ring-white/[0.18]'
+                            }`}
+                          >
+                            {gate && (
+                              <div className="mb-1.5 flex items-center gap-2 text-[11px]">
+                                <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
                                   <Sparkles className="h-3 w-3" />
                                   Approval
                                 </span>
-                                <span className="inline-flex min-w-0 items-center gap-1 truncate text-neutral-600 dark:text-neutral-300">
+                                <span className="inline-flex min-w-0 items-center gap-1 truncate text-neutral-500 dark:text-neutral-400">
                                   <span
                                     className="h-1.5 w-1.5 shrink-0 rounded-full"
                                     style={{ backgroundColor: gateAgentColor }}
@@ -251,51 +483,36 @@ export function DeskPage() {
                                   <span className="truncate">{gateAgentName}</span>
                                 </span>
                               </div>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 font-medium text-neutral-500 dark:text-neutral-400">
-                                {item.kind === 'session' ? (
-                                  <Zap className="h-3 w-3 text-emerald-600" />
-                                ) : (
-                                  <MessageSquare className="h-3 w-3 text-blue-600" />
-                                )}
-                                {item.kind === 'session' ? 'Task' : 'Discussion'}
-                              </span>
                             )}
-                            <span className="shrink-0">{formatRelative(item.updatedAt)}</span>
-                          </div>
-                          <div className="line-clamp-2 text-[13px] font-medium leading-snug text-neutral-900 dark:text-neutral-100">
-                            {gate ? gate.title : (item.title || 'Untitled discussion')}
-                          </div>
-                          {gate?.summary && (
-                            <p className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-neutral-500 dark:text-neutral-400">
-                              {gate.summary.replace(/[#>*_`]/g, '').trim()}
-                            </p>
-                          )}
-                          <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-neutral-400">
-                            <span className="min-w-0 truncate">
-                              {gate
-                                ? `From: ${sourceTitle}`
-                                : (item.linkedPageIds?.length ?? 0) > 0
-                                  ? `${item.linkedPageIds!.length} linked doc${item.linkedPageIds!.length > 1 ? 's' : ''}`
-                                  : 'No linked docs'}
-                            </span>
-                            <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                              {col.key !== 'running' && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    updateStatus.mutate({ id: item.conversationId, deskStatus: 'done' });
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded border border-neutral-200 bg-neutral-50 px-1.5 py-0.5 text-[11px] font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:border-white/15 dark:bg-white/5 dark:text-neutral-300"
-                                >
-                                  <Check className="h-3 w-3" />
-                                  Done
-                                </button>
-                              )}
+
+                            <div className="line-clamp-2 text-[13.5px] font-medium leading-[1.45] text-neutral-900 dark:text-neutral-100">
+                              {gate ? gate.title : (item.title || 'Untitled task')}
+                            </div>
+
+                            {gate?.summary && (
+                              <p className="mt-1 line-clamp-2 text-[12px] leading-snug text-neutral-500 dark:text-neutral-400">
+                                {gate.summary.replace(/[#>*_`]/g, '').trim()}
+                              </p>
+                            )}
+
+                            <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-neutral-400 dark:text-neutral-500">
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                {spaceLabel && (
+                                  <span className="truncate rounded-md bg-neutral-100 px-1.5 py-0.5 text-[10.5px] font-medium text-neutral-600 dark:bg-white/[0.07] dark:text-neutral-300">
+                                    {spaceLabel}
+                                  </span>
+                                )}
+                                {linkedCount > 0 && !gate && (
+                                  <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-neutral-400 dark:text-neutral-500">
+                                    <FileText className="h-3 w-3" />
+                                    {linkedCount}
+                                  </span>
+                                )}
+                                {gate && <span className="truncate">From: {sourceTitle}</span>}
+                              </div>
+                              <span className="shrink-0 tabular-nums">{formatRelative(item.updatedAt)}</span>
                             </div>
                           </div>
-                        </div>
                         );
                       })}
                     </div>
@@ -304,13 +521,114 @@ export function DeskPage() {
               );
             })}
 
-            {/* Done column — collapsed by default on the right */}
+            {/* Waiting column — only shown when there are waiting items (or expanded); dragging uses the floating bottom dock */}
+            {(grouped.waiting.length > 0 || waitingExpanded) && (
+              !waitingExpanded ? (
+                <button
+                  type="button"
+                  onClick={() => setWaitingExpanded(true)}
+                  title="Expand Waiting"
+                  className="flex w-11 shrink-0 flex-col items-center gap-2.5 rounded-xl border border-violet-200/80 bg-violet-50/50 py-3 text-violet-700 transition-colors hover:bg-violet-100/70 dark:border-violet-900/50 dark:bg-violet-950/20 dark:text-violet-300 dark:hover:bg-violet-950/40"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span
+                    className="text-xs font-semibold tracking-wide"
+                    style={{ writingMode: 'vertical-rl' }}
+                  >
+                    Waiting ({grouped.waiting.length})
+                  </span>
+                </button>
+              ) : (
+                <div className="flex w-[260px] shrink-0 flex-col rounded-xl border border-violet-200/70 bg-violet-50/30 p-2.5 dark:border-violet-900/40 dark:bg-violet-950/15">
+                  <div className="mb-2.5 flex items-center justify-between px-1.5">
+                    <span className="text-xs font-semibold text-violet-700 dark:text-violet-300">
+                      Waiting ({grouped.waiting.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setWaitingExpanded(false)}
+                      className="inline-flex items-center gap-0.5 text-[11px] text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
+                    >
+                      Collapse
+                      <ChevronRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                  {grouped.waiting.length === 0 ? (
+                    <div className="px-2 py-6 text-center text-xs text-neutral-400">No waiting tasks</div>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      {grouped.waiting.map((item) => (
+                        <div
+                          key={item.conversationId}
+                          draggable
+                          onDragStart={(e) => {
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const panelWidth = 200;
+                            const panelHeight = 128;
+                            const anchorLeft = Math.min(rect.right + 16, window.innerWidth - panelWidth - 16);
+                            const anchorTop = Math.max(64, Math.min(rect.top, window.innerHeight - panelHeight - 16));
+                            setDraggingItem({ id: item.conversationId, from: 'waiting', anchorLeft, anchorTop });
+                            e.dataTransfer.effectAllowed = 'move';
+                            e.dataTransfer.setData('text/plain', item.conversationId);
+                          }}
+                          onDragEnd={() => {
+                            setDraggingItem(null);
+                            setDragOverCol(null);
+                          }}
+                          onClick={() => openThread(item.conversationId, item.spaceSlug)}
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              openThread(item.conversationId, item.spaceSlug);
+                            }
+                          }}
+                          className="cursor-pointer rounded-lg border border-neutral-200/80 bg-white/90 p-2.5 transition-colors hover:border-violet-300 dark:border-white/10 dark:bg-neutral-900/80"
+                        >
+                          <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-neutral-400">
+                            {scope === 'all' && item.spaceSlug ? (
+                              <span className="truncate rounded bg-neutral-100 px-1.5 py-px text-[10.5px] font-medium text-neutral-600 dark:bg-white/[0.07] dark:text-neutral-300">
+                                {spaceNameMap.get(item.spaceSlug) ?? item.spaceSlug}
+                              </span>
+                            ) : (
+                              <span>Waiting</span>
+                            )}
+                            <span>{formatRelative(item.updatedAt)}</span>
+                          </div>
+                          <div className="line-clamp-2 text-[13px] font-medium text-neutral-800 dark:text-neutral-200">
+                            {item.title || 'Untitled task'}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            )}
+
+            {/* Done column — collapsed by default on the right; also accepts drops */}
             {!doneExpanded ? (
               <button
                 type="button"
                 onClick={() => setDoneExpanded(true)}
+                onDragOver={(e) => {
+                  if (!draggingItem || !canMoveToStatus(draggingItem.from, 'done')) return;
+                  e.preventDefault();
+                  if (dragOverCol !== 'done') setDragOverCol('done');
+                }}
+                onDragLeave={() => {
+                  if (dragOverCol === 'done') setDragOverCol(null);
+                }}
+                onDrop={(e) => {
+                  if (!draggingItem || !canMoveToStatus(draggingItem.from, 'done')) return;
+                  e.preventDefault();
+                  handleDropToColumn('done');
+                }}
                 title="Expand Done"
-                className="flex w-11 shrink-0 flex-col items-center gap-2.5 rounded-xl border border-neutral-200/80 bg-neutral-100/80 py-3 text-neutral-500 transition-colors hover:bg-neutral-200/70 hover:text-neutral-800 dark:border-white/10 dark:bg-white/[0.03] dark:text-neutral-400 dark:hover:bg-white/[0.07]"
+                className={`flex w-11 shrink-0 flex-col items-center gap-2.5 rounded-xl border border-neutral-200/80 bg-neutral-100/80 py-3 text-neutral-500 transition-colors hover:bg-neutral-200/70 hover:text-neutral-800 dark:border-white/10 dark:bg-white/[0.03] dark:text-neutral-400 dark:hover:bg-white/[0.07] ${
+                  draggingItem && dragOverCol === 'done' ? 'ring-2 ring-neutral-900/30 dark:ring-white/40' : ''
+                }`}
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
                 <span
@@ -342,13 +660,13 @@ export function DeskPage() {
                     {grouped.done.map((item) => (
                       <div
                         key={item.conversationId}
-                        onClick={() => openThread(item.conversationId)}
+                        onClick={() => openThread(item.conversationId, item.spaceSlug)}
                         role="button"
                         tabIndex={0}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            openThread(item.conversationId);
+                            openThread(item.conversationId, item.spaceSlug);
                           }
                         }}
                         className="cursor-pointer rounded-lg border border-neutral-200/70 bg-white/75 p-2.5 opacity-80 transition-opacity hover:opacity-100 dark:border-white/10 dark:bg-neutral-900/70"
@@ -369,6 +687,207 @@ export function DeskPage() {
           </div>
         )}
       </div>
+
+      {/* Contextual right-side drop zone — two generous stacked drop areas right beside the dragged card */}
+      {draggingItem && (canMoveToStatus(draggingItem.from, 'waiting') || canMoveToStatus(draggingItem.from, 'done')) && (
+        <div
+          style={{ left: draggingItem.anchorLeft, top: draggingItem.anchorTop }}
+          className="fixed z-40 flex w-[264px] flex-col gap-2.5 rounded-2xl border border-neutral-200/90 bg-white/95 p-3 shadow-2xl backdrop-blur dark:border-white/15 dark:bg-neutral-900/95"
+        >
+          {canMoveToStatus(draggingItem.from, 'waiting') && (
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (dragOverCol !== 'waiting') setDragOverCol('waiting');
+              }}
+              onDragLeave={() => {
+                if (dragOverCol === 'waiting') setDragOverCol(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                handleDropToColumn('waiting');
+              }}
+              className={`flex h-[108px] flex-col items-center justify-center gap-1.5 rounded-xl border-2 px-4 text-center transition-all ${
+                dragOverCol === 'waiting'
+                  ? 'scale-[1.02] border-solid border-violet-500 bg-violet-100 text-violet-900 shadow-md dark:border-violet-400 dark:bg-violet-950/80 dark:text-violet-100'
+                  : 'border-dashed border-violet-300 bg-violet-50/70 text-violet-700 dark:border-violet-700/70 dark:bg-violet-950/30 dark:text-violet-300'
+              }`}
+            >
+              <Clock className="h-5 w-5 shrink-0" />
+              <span className="text-[13px] font-semibold">Move to Waiting</span>
+              <span className="text-[11px] opacity-75">Pause and come back later</span>
+            </div>
+          )}
+          {canMoveToStatus(draggingItem.from, 'done') && (
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (dragOverCol !== 'done') setDragOverCol('done');
+              }}
+              onDragLeave={() => {
+                if (dragOverCol === 'done') setDragOverCol(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                handleDropToColumn('done');
+              }}
+              className={`flex h-[108px] flex-col items-center justify-center gap-1.5 rounded-xl border-2 px-4 text-center transition-all ${
+                dragOverCol === 'done'
+                  ? 'scale-[1.02] border-solid border-emerald-500 bg-emerald-100 text-emerald-900 shadow-md dark:border-emerald-400 dark:bg-emerald-950/80 dark:text-emerald-100'
+                  : 'border-dashed border-neutral-300 bg-neutral-50 text-neutral-700 dark:border-white/20 dark:bg-white/[0.04] dark:text-neutral-300'
+              }`}
+            >
+              <Check className="h-5 w-5 shrink-0" />
+              <span className="text-[13px] font-semibold">Mark as Done</span>
+              <span className="text-[11px] opacity-75">Archive completed task</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* New Task Modal — Linear-style borderless editorial composer */}
+      {newTaskOpen && (() => {
+        const spaceOptions = spacesQuery.data?.spaces?.length
+          ? spacesQuery.data.spaces
+          : [{ slug: space, name: currentSpaceLabel }];
+        const selectedSpaceName = spaceNameMap.get(newTaskSpace) ?? newTaskSpace ?? currentSpaceLabel;
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-center bg-black/25 px-4 pt-[16vh] backdrop-blur-[3px] dark:bg-black/50"
+            onClick={() => setNewTaskOpen(false)}
+          >
+            <div
+              className="w-full max-w-[540px] overflow-visible rounded-2xl bg-white shadow-[0_24px_64px_-16px_rgba(0,0,0,0.22)] ring-1 ring-black/[0.07] dark:bg-neutral-900 dark:ring-white/12"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (spaceMenuOpen) setSpaceMenuOpen(false);
+              }}
+            >
+              {/* Top breadcrumb: Space pill + subtle close */}
+              <div className="flex items-center justify-between px-5 pt-4 pb-1">
+                <div className="relative flex items-center gap-1.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSpaceMenuOpen((v) => !v);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-neutral-100/90 px-2 py-1 font-medium text-neutral-700 transition-colors hover:bg-neutral-200/70 dark:bg-white/[0.08] dark:text-neutral-200 dark:hover:bg-white/15"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-neutral-500 dark:bg-neutral-400" />
+                    <span>{selectedSpaceName}</span>
+                    <ChevronDown className="h-3 w-3 text-neutral-400" />
+                  </button>
+                  <span className="text-neutral-300 dark:text-neutral-600">/</span>
+                  <span className="text-neutral-400 dark:text-neutral-500">New task</span>
+
+                  {spaceMenuOpen && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute top-full left-0 z-50 mt-1.5 min-w-[160px] rounded-xl border border-neutral-200/90 bg-white p-1 shadow-lg dark:border-white/15 dark:bg-neutral-900"
+                    >
+                      {spaceOptions.map((s) => {
+                        const active = s.slug === newTaskSpace;
+                        return (
+                          <button
+                            key={s.slug}
+                            type="button"
+                            onClick={() => {
+                              setNewTaskSpace(s.slug);
+                              setSpaceMenuOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                              active
+                                ? 'bg-neutral-100 font-medium text-neutral-950 dark:bg-white/10 dark:text-white'
+                                : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            <span className="truncate">{s.name}</span>
+                            {active && <Check className="h-3 w-3 shrink-0 text-neutral-500" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setNewTaskOpen(false)}
+                  aria-label="Close"
+                  className="rounded-lg p-1 text-neutral-400 transition-colors hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-white/10 dark:hover:text-neutral-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Borderless editorial inputs */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  submitNewTask('inbox');
+                }}
+              >
+                <div className="px-5 pt-2 pb-4">
+                  <input
+                    ref={newTaskTitleRef}
+                    type="text"
+                    value={newTaskTitle}
+                    onChange={(e) => setNewTaskTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                        e.preventDefault();
+                        submitNewTask('discuss');
+                      }
+                    }}
+                    placeholder="Task title…"
+                    className="w-full bg-transparent text-[17px] font-semibold tracking-tight text-neutral-950 outline-none placeholder:font-normal placeholder:text-neutral-300 dark:text-white dark:placeholder:text-neutral-600"
+                    required
+                  />
+                  <textarea
+                    rows={3}
+                    value={newTaskNotes}
+                    onChange={(e) => setNewTaskNotes(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                        e.preventDefault();
+                        submitNewTask('discuss');
+                      }
+                    }}
+                    placeholder="Add context, notes, or an initial prompt…"
+                    className="mt-2 w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-neutral-600 outline-none placeholder:text-neutral-400/80 dark:text-neutral-300 dark:placeholder:text-neutral-600"
+                  />
+                </div>
+
+                {/* Bottom action bar */}
+                <div className="flex items-center justify-between border-t border-neutral-100 px-5 py-3 dark:border-white/[0.08]">
+                  <span className="text-[11px] text-neutral-400 dark:text-neutral-500">
+                    Enter to save · ⌘↵ to start with AI
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="submit"
+                      disabled={!newTaskTitle.trim() || createTask.isPending}
+                      className="rounded-lg px-3 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-950 disabled:opacity-35 dark:text-neutral-300 dark:hover:bg-white/10 dark:hover:text-white"
+                    >
+                      Save to Inbox
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!newTaskTitle.trim() || createTask.isPending}
+                      onClick={() => submitNewTask('discuss')}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3.5 py-1.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-neutral-700 disabled:opacity-35 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      Start with AI
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Direct Approval Modal — decide without entering a chat thread */}
       {activeGateModal && (

@@ -133,7 +133,7 @@ function normalizeKind(raw: string | null | undefined): WorkThreadKind {
 }
 
 function normalizeDeskStatus(raw: string | null | undefined): DeskStatus {
-  if (raw === 'to_review' || raw === 'running' || raw === 'done') return raw;
+  if (raw === 'inbox' || raw === 'to_review' || raw === 'running' || raw === 'waiting' || raw === 'done') return raw;
   return 'needs_you';
 }
 

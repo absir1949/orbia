@@ -41,6 +41,7 @@ import {
   saveAssistantKeyBodySchema,
   sendAssistantMessageBodySchema,
   updateAssistantModelBodySchema,
+  createDeskItemBodySchema,
   updateConversationBodySchema,
 } from '../../shared/contracts.js';
 import * as session from '../auth/session.js';
@@ -783,8 +784,8 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
             space: conversation.spaceSlug,
             pageId: gate.pageId,
             currentPath: conversation.spaceSlug
-              ? `/s/${encodeURIComponent(conversation.spaceSlug)}/desk/${encodeURIComponent(conversation.id)}`
-              : '/desk',
+              ? `/s/${encodeURIComponent(conversation.spaceSlug)}/tasks/${encodeURIComponent(conversation.id)}`
+              : '/tasks',
             route,
             advisorId: gate.agentId,
           });
@@ -852,6 +853,38 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
       };
     });
     return { items } satisfies AssistantConversationsResponse;
+  });
+
+  app.post('/api/assistant/conversations', async (request, reply) => {
+    assertNotDemo('Creating a desk item');
+    session.requireCookieAuth(request);
+    const user = request.authUser!;
+    const body = parseBody(createDeskItemBodySchema, request.body);
+    await requireAssistantSpaceAccess(user, body.space);
+    const created = await assistantStore.insertConversation({
+      userId: user.id,
+      title: body.title,
+      cursorAgentId: '',
+      model: 'auto',
+      spaceSlug: body.space,
+      kind: 'discussion',
+      deskStatus: body.deskStatus,
+      linkedPageIds: body.linkedPageIds ?? [],
+    });
+    reply.status(201);
+    return {
+      conversationId: created.id,
+      title: created.title,
+      model: created.model,
+      spaceSlug: created.spaceSlug,
+      kind: created.kind,
+      deskStatus: created.deskStatus,
+      linkedPageIds: created.linkedPageIds,
+      createdAt: created.createdAt.toISOString(),
+      updatedAt: created.updatedAt.toISOString(),
+      activeRunId: null,
+      pendingGate: null,
+    };
   });
 
   app.patch('/api/assistant/conversations/:conversationId', async (request) => {

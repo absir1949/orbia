@@ -289,7 +289,7 @@ export async function buildAssistantTools(user: User, runMode: AssistantRunMode,
             kind: r.kind,
             status: r.deskStatus,
             linkedPageIds: r.linkedPageIds,
-            url: r.spaceSlug ? `/s/${encodeURIComponent(r.spaceSlug)}/desk/${encodeURIComponent(r.id)}` : null,
+            url: r.spaceSlug ? `/s/${encodeURIComponent(r.spaceSlug)}/tasks/${encodeURIComponent(r.id)}` : null,
             updatedAt: r.updatedAt.toISOString(),
           })),
           null,
@@ -364,7 +364,7 @@ export async function buildAssistantTools(user: User, runMode: AssistantRunMode,
           deskStatus: 'needs_you',
           linkedPageIds: [...new Set(linked)],
         });
-        const url = `/s/${encodeURIComponent(targetSpace)}/desk/${encodeURIComponent(created.id)}`;
+        const url = `/s/${encodeURIComponent(targetSpace)}/tasks/${encodeURIComponent(created.id)}`;
         return JSON.stringify({ conversationId: created.id, title: created.title, space: targetSpace, url }, null, 2);
       },
     };

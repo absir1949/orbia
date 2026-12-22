@@ -40,7 +40,7 @@ export interface AssistantPanelProps {
 }
 
 const QUICK_PROMPTS = [
-  "What's waiting for me on Desk?",
+  "What's waiting for me in Tasks?",
   "Summarize today's journal",
   'List my agents',
 ] as const;
@@ -338,7 +338,7 @@ export function AssistantPanel({ open, onClose, pendingAsk = null, onAskHandled 
                     Orbia is here.
                   </p>
                   <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                    Ask about Desk, Journals, Agents, or spin up a Discussion.
+                    Ask about Tasks, Journals, Agents, or start a new task.
                   </p>
                   <div className="mt-4 flex flex-wrap justify-center gap-1.5">
                     {QUICK_PROMPTS.map((prompt) => (

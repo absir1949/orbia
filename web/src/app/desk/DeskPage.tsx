@@ -89,6 +89,7 @@ export function DeskPage() {
     anchorLeft: number;
     anchorTop: number;
   } | null>(null);
+  const draggingRef = useRef<{ id: string; from: DeskStatus } | null>(null);
   const [dragOverCol, setDragOverCol] = useState<DeskStatus | null>(null);
   const newTaskTitleRef = useRef<HTMLInputElement>(null);
   const [waitingExpanded, setWaitingExpanded] = useState(false);
@@ -274,13 +275,18 @@ export function DeskPage() {
     }
   };
 
-  const handleDropToColumn = (targetStatus: DeskStatus) => {
-    if (!draggingItem) return;
-    const { id, from } = draggingItem;
+  const clearDragState = () => {
+    draggingRef.current = null;
     setDraggingItem(null);
     setDragOverCol(null);
-    if (!canMoveToStatus(from, targetStatus)) return;
-    updateStatus.mutate({ id, deskStatus: targetStatus });
+  };
+
+  const handleDropToColumn = (targetStatus: DeskStatus) => {
+    const active = draggingRef.current ?? draggingItem;
+    clearDragState();
+    if (!active) return;
+    if (!canMoveToStatus(active.from, targetStatus)) return;
+    updateStatus.mutate({ id: active.id, deskStatus: targetStatus });
   };
 
   return (
@@ -360,9 +366,16 @@ export function DeskPage() {
               return (
                 <div
                   key={col.key}
+                  onDragEnter={(e) => {
+                    if (!canDropHere) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverCol !== col.key) setDragOverCol(col.key);
+                  }}
                   onDragOver={(e) => {
                     if (!canDropHere) return;
                     e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
                     if (dragOverCol !== col.key) setDragOverCol(col.key);
                   }}
                   onDragLeave={(e) => {
@@ -372,6 +385,7 @@ export function DeskPage() {
                   onDrop={(e) => {
                     if (!canDropHere) return;
                     e.preventDefault();
+                    e.stopPropagation();
                     handleDropToColumn(col.key);
                   }}
                   className={`flex min-w-[252px] flex-1 flex-col rounded-xl transition-colors ${
@@ -437,20 +451,18 @@ export function DeskPage() {
                             key={item.conversationId}
                             draggable={col.key !== 'running'}
                             onDragStart={(e) => {
+                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.setData('text/plain', item.conversationId);
                               const rect = e.currentTarget.getBoundingClientRect();
                               const panelWidth = 264;
                               const panelHeight = 256;
                               const anchorLeft = Math.min(rect.right + 16, window.innerWidth - panelWidth - 16);
                               const idealTop = rect.top + rect.height / 2 - panelHeight / 2;
                               const anchorTop = Math.max(64, Math.min(idealTop, window.innerHeight - panelHeight - 16));
+                              draggingRef.current = { id: item.conversationId, from: col.key };
                               setDraggingItem({ id: item.conversationId, from: col.key, anchorLeft, anchorTop });
-                              e.dataTransfer.effectAllowed = 'move';
-                              e.dataTransfer.setData('text/plain', item.conversationId);
                             }}
-                            onDragEnd={() => {
-                              setDraggingItem(null);
-                              setDragOverCol(null);
-                            }}
+                            onDragEnd={clearDragState}
                             onClick={handleCardClick}
                             role="button"
                             tabIndex={0}
@@ -562,19 +574,17 @@ export function DeskPage() {
                           key={item.conversationId}
                           draggable
                           onDragStart={(e) => {
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            const panelWidth = 200;
-                            const panelHeight = 128;
-                            const anchorLeft = Math.min(rect.right + 16, window.innerWidth - panelWidth - 16);
-                            const anchorTop = Math.max(64, Math.min(rect.top, window.innerHeight - panelHeight - 16));
-                            setDraggingItem({ id: item.conversationId, from: 'waiting', anchorLeft, anchorTop });
                             e.dataTransfer.effectAllowed = 'move';
                             e.dataTransfer.setData('text/plain', item.conversationId);
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const panelWidth = 264;
+                            const panelHeight = 140;
+                            const anchorLeft = Math.min(rect.right + 16, window.innerWidth - panelWidth - 16);
+                            const anchorTop = Math.max(64, Math.min(rect.top, window.innerHeight - panelHeight - 16));
+                            draggingRef.current = { id: item.conversationId, from: 'waiting' };
+                            setDraggingItem({ id: item.conversationId, from: 'waiting', anchorLeft, anchorTop });
                           }}
-                          onDragEnd={() => {
-                            setDraggingItem(null);
-                            setDragOverCol(null);
-                          }}
+                          onDragEnd={clearDragState}
                           onClick={() => openThread(item.conversationId, item.spaceSlug)}
                           role="button"
                           tabIndex={0}
@@ -612,17 +622,29 @@ export function DeskPage() {
               <button
                 type="button"
                 onClick={() => setDoneExpanded(true)}
-                onDragOver={(e) => {
-                  if (!draggingItem || !canMoveToStatus(draggingItem.from, 'done')) return;
+                onDragEnter={(e) => {
+                  const active = draggingRef.current ?? draggingItem;
+                  if (!active || !canMoveToStatus(active.from, 'done')) return;
                   e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
                   if (dragOverCol !== 'done') setDragOverCol('done');
                 }}
-                onDragLeave={() => {
+                onDragOver={(e) => {
+                  const active = draggingRef.current ?? draggingItem;
+                  if (!active || !canMoveToStatus(active.from, 'done')) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverCol !== 'done') setDragOverCol('done');
+                }}
+                onDragLeave={(e) => {
+                  if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
                   if (dragOverCol === 'done') setDragOverCol(null);
                 }}
                 onDrop={(e) => {
-                  if (!draggingItem || !canMoveToStatus(draggingItem.from, 'done')) return;
+                  const active = draggingRef.current ?? draggingItem;
+                  if (!active || !canMoveToStatus(active.from, 'done')) return;
                   e.preventDefault();
+                  e.stopPropagation();
                   handleDropToColumn('done');
                 }}
                 title="Expand Done"
@@ -630,9 +652,9 @@ export function DeskPage() {
                   draggingItem && dragOverCol === 'done' ? 'ring-2 ring-neutral-900/30 dark:ring-white/40' : ''
                 }`}
               >
-                <ChevronLeft className="h-3.5 w-3.5" />
+                <ChevronLeft className="pointer-events-none h-3.5 w-3.5" />
                 <span
-                  className="text-xs font-semibold tracking-wide"
+                  className="pointer-events-none text-xs font-semibold tracking-wide"
                   style={{ writingMode: 'vertical-rl' }}
                 >
                   Done ({grouped.done.length})
@@ -696,15 +718,24 @@ export function DeskPage() {
         >
           {canMoveToStatus(draggingItem.from, 'waiting') && (
             <div
-              onDragOver={(e) => {
+              data-testid="drop-waiting"
+              onDragEnter={(e) => {
                 e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
                 if (dragOverCol !== 'waiting') setDragOverCol('waiting');
               }}
-              onDragLeave={() => {
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (dragOverCol !== 'waiting') setDragOverCol('waiting');
+              }}
+              onDragLeave={(e) => {
+                if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
                 if (dragOverCol === 'waiting') setDragOverCol(null);
               }}
               onDrop={(e) => {
                 e.preventDefault();
+                e.stopPropagation();
                 handleDropToColumn('waiting');
               }}
               className={`flex h-[108px] flex-col items-center justify-center gap-1.5 rounded-xl border-2 px-4 text-center transition-all ${
@@ -713,22 +744,31 @@ export function DeskPage() {
                   : 'border-dashed border-violet-300 bg-violet-50/70 text-violet-700 dark:border-violet-700/70 dark:bg-violet-950/30 dark:text-violet-300'
               }`}
             >
-              <Clock className="h-5 w-5 shrink-0" />
-              <span className="text-[13px] font-semibold">Move to Waiting</span>
-              <span className="text-[11px] opacity-75">Pause and come back later</span>
+              <Clock className="pointer-events-none h-5 w-5 shrink-0" />
+              <span className="pointer-events-none text-[13px] font-semibold">Move to Waiting</span>
+              <span className="pointer-events-none text-[11px] opacity-75">Pause and come back later</span>
             </div>
           )}
           {canMoveToStatus(draggingItem.from, 'done') && (
             <div
-              onDragOver={(e) => {
+              data-testid="drop-done"
+              onDragEnter={(e) => {
                 e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
                 if (dragOverCol !== 'done') setDragOverCol('done');
               }}
-              onDragLeave={() => {
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (dragOverCol !== 'done') setDragOverCol('done');
+              }}
+              onDragLeave={(e) => {
+                if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
                 if (dragOverCol === 'done') setDragOverCol(null);
               }}
               onDrop={(e) => {
                 e.preventDefault();
+                e.stopPropagation();
                 handleDropToColumn('done');
               }}
               className={`flex h-[108px] flex-col items-center justify-center gap-1.5 rounded-xl border-2 px-4 text-center transition-all ${
@@ -737,9 +777,9 @@ export function DeskPage() {
                   : 'border-dashed border-neutral-300 bg-neutral-50 text-neutral-700 dark:border-white/20 dark:bg-white/[0.04] dark:text-neutral-300'
               }`}
             >
-              <Check className="h-5 w-5 shrink-0" />
-              <span className="text-[13px] font-semibold">Mark as Done</span>
-              <span className="text-[11px] opacity-75">Archive completed task</span>
+              <Check className="pointer-events-none h-5 w-5 shrink-0" />
+              <span className="pointer-events-none text-[13px] font-semibold">Mark as Done</span>
+              <span className="pointer-events-none text-[11px] opacity-75">Archive completed task</span>
             </div>
           )}
         </div>

@@ -109,4 +109,44 @@ describe('DeskPage', () => {
       }),
     );
   });
+
+  it('moves a Needs You card to Waiting or Done when dropped onto the contextual drop zones', async () => {
+    const now = new Date().toISOString();
+    listAllDeskItems.mockResolvedValue({
+      items: [
+        { conversationId: 'c1', title: 'Clarify pricing', model: 'auto', spaceSlug: 'orbia', kind: 'discussion', deskStatus: 'needs_you', linkedPageIds: [], createdAt: now, updatedAt: now },
+      ],
+    });
+    updateAssistantConversation.mockResolvedValue({ conversationId: 'c1', deskStatus: 'waiting' });
+
+    renderDesk();
+
+    const card = (await screen.findByText('Clarify pricing')).closest('[draggable="true"]')!;
+    const dataTransfer = {
+      effectAllowed: 'none',
+      dropEffect: 'none',
+      setData: vi.fn(),
+      getData: vi.fn(() => 'c1'),
+    };
+
+    fireEvent.dragStart(card, { dataTransfer });
+    const waitingZone = await screen.findByTestId('drop-waiting');
+    fireEvent.dragEnter(waitingZone, { dataTransfer });
+    fireEvent.dragOver(waitingZone, { dataTransfer });
+    fireEvent.drop(waitingZone, { dataTransfer });
+
+    await waitFor(() =>
+      expect(updateAssistantConversation).toHaveBeenCalledWith('c1', { deskStatus: 'waiting' }),
+    );
+
+    fireEvent.dragStart(card, { dataTransfer });
+    const doneZone = await screen.findByTestId('drop-done');
+    fireEvent.dragEnter(doneZone, { dataTransfer });
+    fireEvent.dragOver(doneZone, { dataTransfer });
+    fireEvent.drop(doneZone, { dataTransfer });
+
+    await waitFor(() =>
+      expect(updateAssistantConversation).toHaveBeenCalledWith('c1', { deskStatus: 'done' }),
+    );
+  });
 });

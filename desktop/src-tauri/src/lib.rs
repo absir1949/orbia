@@ -368,6 +368,7 @@ pub fn run() {
                 .inner_size(1280.0, 860.0)
                 .min_inner_size(800.0, 600.0)
                 .center()
+                .disable_drag_drop_handler()
                 .on_new_window(move |url, _features| {
                     let is_http = matches!(url.scheme(), "http" | "https");
                     if is_http {

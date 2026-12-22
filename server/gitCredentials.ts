@@ -102,8 +102,8 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const prompt = process.argv[2] ?? '';
-const space = orbiaEnv('GIT_SPACE') ?? '';
-const oneoffToken = orbiaEnv('ONEOFF_TOKEN') ?? '';
+const space = process.env.ORBIA_GIT_SPACE ?? process.env.FOLIO_GIT_SPACE ?? '';
+const oneoffToken = process.env.ORBIA_ONEOFF_TOKEN ?? process.env.FOLIO_ONEOFF_TOKEN ?? '';
 
 function hostOf(url) {
   try {
@@ -114,7 +114,7 @@ function hostOf(url) {
 }
 
 function expectedHost() {
-  const fromEnv = (process.env.FOLIO_ASKPASS_HOST ?? '').toLowerCase();
+  const fromEnv = (process.env.ORBIA_ASKPASS_HOST ?? process.env.FOLIO_ASKPASS_HOST ?? '').toLowerCase();
   if (fromEnv) return fromEnv;
   try {
     const origin = execFileSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 }).trim();

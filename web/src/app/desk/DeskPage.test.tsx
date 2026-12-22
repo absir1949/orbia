@@ -27,9 +27,9 @@ function renderDesk() {
   return render(
     <QueryClientProvider client={client}>
       <ToastProvider>
-        <MemoryRouter initialEntries={['/s/orbia/desk']}>
+        <MemoryRouter initialEntries={['/s/orbia/tasks']}>
           <Routes>
-            <Route path="/s/:space/desk" element={<DeskPage />} />
+            <Route path="/s/:space/tasks" element={<DeskPage />} />
           </Routes>
         </MemoryRouter>
       </ToastProvider>
@@ -80,7 +80,7 @@ describe('DeskPage', () => {
     await waitFor(() => expect(screen.queryByText('Review PR #5')).toBeNull());
   });
 
-  it('captures a new Inbox item on Enter without starting a chat run', async () => {
+  it('captures a new Inbox task through the New Task modal without starting a chat run', async () => {
     listAllDeskItems.mockResolvedValue({ items: [] });
     createDeskItem.mockResolvedValue({
       conversationId: 'new-1',
@@ -96,9 +96,10 @@ describe('DeskPage', () => {
 
     renderDesk();
 
-    const input = await screen.findByPlaceholderText('Add to orbia…');
+    fireEvent.click(await screen.findByRole('button', { name: 'New Task' }));
+    const input = await screen.findByPlaceholderText('Task title…');
     fireEvent.change(input, { target: { value: 'Trim chapter 10' } });
-    fireEvent.submit(input.closest('form')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Inbox' }));
 
     await waitFor(() =>
       expect(createDeskItem).toHaveBeenCalledWith({

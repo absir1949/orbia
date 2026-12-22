@@ -153,7 +153,7 @@ export function AgentPage() {
       void queryClient.invalidateQueries({ queryKey: ['agents'] });
       void queryClient.invalidateQueries({ queryKey: ['assistant', 'advisors'] });
       toast('Agent deleted');
-      navigate(`/s/${encodeURIComponent(space)}/desk`, { replace: true });
+      navigate(`/s/${encodeURIComponent(space)}/tasks`, { replace: true });
     },
     onError: (err) => {
       toast(err instanceof Error ? err.message : 'Failed to delete agent', 'error');
@@ -548,7 +548,7 @@ export function AgentPage() {
                         type="button"
                         onClick={() =>
                           navigate(
-                            `/s/${encodeURIComponent(s.spaceSlug || space)}/desk/${encodeURIComponent(s.conversationId)}`,
+                            `/s/${encodeURIComponent(s.spaceSlug || space)}/tasks/${encodeURIComponent(s.conversationId)}`,
                           )
                         }
                         className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-neutral-50 dark:hover:bg-neutral-900/60"

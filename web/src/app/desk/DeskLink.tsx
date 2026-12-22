@@ -11,12 +11,12 @@ import { RowIconBox, kindIconProps } from '../sidebar/PageGlyph';
 export function DeskLink({ space, onNavigate }: { space: string; onNavigate?: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const baseHref = `/s/${encodeURIComponent(space)}/desk`;
+  const baseHref = `/s/${encodeURIComponent(space)}/tasks`;
   const active =
     location.pathname === baseHref ||
     location.pathname.startsWith(`${baseHref}/`) ||
-    location.pathname === `/s/${space}/desk` ||
-    location.pathname.startsWith(`/s/${space}/desk/`);
+    location.pathname === `/s/${space}/tasks` ||
+    location.pathname.startsWith(`/s/${space}/tasks/`);
 
   const { data } = useQuery({
     queryKey: ['assistant', 'conversations', 'all'],
@@ -28,9 +28,11 @@ export function DeskLink({ space, onNavigate }: { space: string; onNavigate?: ()
     staleTime: 15_000,
   });
 
-  const activeCount = (data?.items ?? []).filter(
-    (item) => item.kind !== 'steward' && (item.deskStatus ?? 'needs_you') !== 'done' && item.deskStatus !== 'inbox',
-  ).length;
+  const activeCount = (data?.items ?? []).filter((item) => {
+    if (item.kind === 'steward') return false;
+    const st = item.deskStatus ?? 'needs_you';
+    return st === 'needs_you' || st === 'to_review' || st === 'running';
+  }).length;
 
   return (
     <button
@@ -49,7 +51,7 @@ export function DeskLink({ space, onNavigate }: { space: string; onNavigate?: ()
       <RowIconBox>
         <LayoutGrid {...kindIconProps} />
       </RowIconBox>
-      <span className="min-w-0 flex-1 truncate">Desk</span>
+      <span className="min-w-0 flex-1 truncate">Tasks</span>
       {activeCount > 0 && (
         <span className="shrink-0 rounded-full bg-neutral-200/80 px-1.5 py-px text-[10px] font-medium text-neutral-600 dark:bg-white/10 dark:text-neutral-300">
           {activeCount}

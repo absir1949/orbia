@@ -82,7 +82,7 @@ export function AgentRoutinesTab({ agentId, currentSpace, spaces }: AgentRoutine
       void queryClient.invalidateQueries({ queryKey: ['agents', agentId, 'routines'] });
       void queryClient.invalidateQueries({ queryKey: ['assistant', 'conversations', res.space] });
       toast('Routine started on Desk');
-      navigate(`/s/${encodeURIComponent(res.space)}/desk/${encodeURIComponent(res.conversationId)}`);
+      navigate(`/s/${encodeURIComponent(res.space)}/tasks/${encodeURIComponent(res.conversationId)}`);
     },
     onError: (err) => toast(err instanceof Error ? err.message : 'Failed to run routine', 'error'),
   });
@@ -249,7 +249,7 @@ export function AgentRoutinesTab({ agentId, currentSpace, spaces }: AgentRoutine
                       type="button"
                       onClick={() =>
                         navigate(
-                          `/s/${encodeURIComponent(r.space)}/desk/${encodeURIComponent(r.lastConversationId!)}`,
+                          `/s/${encodeURIComponent(r.space)}/tasks/${encodeURIComponent(r.lastConversationId!)}`,
                         )
                       }
                       className="inline-flex h-7 items-center gap-1 rounded-md border border-neutral-200 px-2 text-[11px] font-medium text-neutral-600 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-800"

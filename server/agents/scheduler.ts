@@ -90,7 +90,7 @@ export async function triggerAgentRoutine(
     runMode: 'agent',
     space: routine.space,
     pageId: null,
-    currentPath: `/s/${encodeURIComponent(routine.space)}/desk/${encodeURIComponent(conversation.id)}`,
+    currentPath: `/s/${encodeURIComponent(routine.space)}/tasks/${encodeURIComponent(conversation.id)}`,
     route,
     advisorId: agent.id,
   });

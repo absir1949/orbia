@@ -784,8 +784,8 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
             space: conversation.spaceSlug,
             pageId: gate.pageId,
             currentPath: conversation.spaceSlug
-              ? `/s/${encodeURIComponent(conversation.spaceSlug)}/desk/${encodeURIComponent(conversation.id)}`
-              : '/desk',
+              ? `/s/${encodeURIComponent(conversation.spaceSlug)}/tasks/${encodeURIComponent(conversation.id)}`
+              : '/tasks',
             route,
             advisorId: gate.agentId,
           });

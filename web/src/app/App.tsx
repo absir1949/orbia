@@ -209,7 +209,7 @@ function AppRoutes() {
             }
           />
           <Route
-            path="desk"
+            path="tasks"
             element={
               <Suspense fallback={<div className="p-8 text-sm text-neutral-400">{t('ui.loading')}</div>}>
                 <DeskPage />
@@ -217,7 +217,7 @@ function AppRoutes() {
             }
           />
           <Route
-            path="desk/:conversationId"
+            path="tasks/:conversationId"
             element={
               <Suspense fallback={<div className="p-8 text-sm text-neutral-400">{t('ui.loading')}</div>}>
                 <DiscussionPage />

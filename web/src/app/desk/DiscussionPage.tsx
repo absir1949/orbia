@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -100,13 +100,17 @@ export function DiscussionPage() {
   const conversationId = isNew ? null : rawId;
 
   const navigate = useNavigate();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const toast = useToast();
   const chrome = useCustomHeader();
   const run = useAssistantRun();
 
   const [selectedAdvisorId, setSelectedAdvisorId] = useState<string>('host');
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(() => {
+    const state = location.state as { initialDraft?: string } | null;
+    return state?.initialDraft ?? '';
+  });
   const [expandedDocId, setExpandedDocId] = useState<string | null>(null);
   const [leftRailCollapsed, setLeftRailCollapsed] = useLocalStorage('orbia:discussion-left-collapsed', false);
   const [rightRailCollapsed, setRightRailCollapsed] = useLocalStorage('orbia:discussion-right-collapsed', false);
@@ -295,7 +299,7 @@ export function DiscussionPage() {
       });
       void queryClient.invalidateQueries({ queryKey: ['assistant', 'conversations', space] });
       if (isNew && started.conversationId) {
-        navigate(`/s/${encodeURIComponent(space)}/desk/${encodeURIComponent(started.conversationId)}`, { replace: true });
+        navigate(`/s/${encodeURIComponent(space)}/tasks/${encodeURIComponent(started.conversationId)}`, { replace: true });
       }
     } catch (err) {
       setPendingUserMessage(null);
@@ -353,11 +357,11 @@ export function DiscussionPage() {
           )}
           <button
             type="button"
-            onClick={() => navigate(`/s/${encodeURIComponent(space)}/desk`)}
+            onClick={() => navigate(`/s/${encodeURIComponent(space)}/tasks`)}
             className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/10"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Desk
+            Tasks
           </button>
           <span className="text-neutral-300 dark:text-neutral-700">/</span>
           <span className="truncate font-semibold text-neutral-900 dark:text-neutral-100">
@@ -370,22 +374,26 @@ export function DiscussionPage() {
                   ? 'bg-neutral-100 text-neutral-500 dark:bg-white/10 dark:text-neutral-400'
                   : currentStatus === 'inbox'
                     ? 'bg-neutral-100 text-neutral-600 dark:bg-white/10 dark:text-neutral-300'
-                    : currentStatus === 'running'
-                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                      : currentStatus === 'to_review'
-                        ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
-                        : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                    : currentStatus === 'waiting'
+                      ? 'bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300'
+                      : currentStatus === 'running'
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                        : currentStatus === 'to_review'
+                          ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                          : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
               }`}
             >
               {currentStatus === 'done'
                 ? 'Done'
                 : currentStatus === 'inbox'
                   ? 'Inbox'
-                  : currentStatus === 'running'
-                    ? 'Running'
-                    : currentStatus === 'to_review'
-                      ? 'To Review'
-                      : 'Needs You'}
+                  : currentStatus === 'waiting'
+                    ? 'Waiting'
+                    : currentStatus === 'running'
+                      ? 'Running'
+                      : currentStatus === 'to_review'
+                        ? 'To Review'
+                        : 'Needs You'}
             </span>
           )}
         </div>
@@ -423,7 +431,7 @@ export function DiscussionPage() {
             <div className="flex items-center justify-between border-b border-neutral-200/60 px-4 py-3 dark:border-white/10">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold tracking-tight text-neutral-700 dark:text-neutral-200">
-                  Discussions
+                  Tasks
                 </span>
                 <span className="rounded-full bg-neutral-200/70 px-1.5 py-px text-[11px] font-medium tabular-nums text-neutral-600 dark:bg-white/10 dark:text-neutral-400">
                   {activeDeskItems.length}
@@ -431,9 +439,9 @@ export function DiscussionPage() {
               </div>
               <button
                 type="button"
-                onClick={() => navigate(`/s/${encodeURIComponent(space)}/desk/new`)}
+                onClick={() => navigate(`/s/${encodeURIComponent(space)}/tasks/new`)}
                 className="inline-flex items-center gap-1 rounded-md border border-neutral-200/90 bg-white px-2 py-1 text-[11px] font-medium text-neutral-700 shadow-2xs transition-colors hover:border-neutral-300 hover:text-neutral-950 dark:border-white/10 dark:bg-white/5 dark:text-neutral-200 dark:hover:bg-white/10"
-                title="New Discussion"
+                title="New Task"
               >
                 <Plus className="h-3 w-3" />
                 <span>New</span>
@@ -443,7 +451,7 @@ export function DiscussionPage() {
             <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-2.5">
               {activeDeskItems.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-neutral-200 px-4 py-8 text-center dark:border-white/10">
-                  <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">No active discussions</p>
+                  <p className="text-xs font-medium text-neutral-500 dark:text-neutral-400">No active tasks</p>
                   <p className="mt-1 text-[11px] text-neutral-400 dark:text-neutral-500">
                     Start one to think through ideas with your agents.
                   </p>
@@ -459,23 +467,27 @@ export function DiscussionPage() {
                         ? 'animate-pulse bg-emerald-500'
                         : status === 'to_review'
                           ? 'bg-blue-500'
-                          : status === 'inbox'
-                            ? 'bg-neutral-400'
-                            : 'bg-amber-500';
+                          : status === 'waiting'
+                            ? 'bg-violet-400'
+                            : status === 'inbox'
+                              ? 'bg-neutral-400'
+                              : 'bg-amber-500';
                     const statusLabel =
                       status === 'running'
                         ? 'Running'
                         : status === 'to_review'
                           ? 'To review'
-                          : status === 'inbox'
-                            ? 'Inbox'
-                            : 'Needs you';
+                          : status === 'waiting'
+                            ? 'Waiting'
+                            : status === 'inbox'
+                              ? 'Inbox'
+                              : 'Needs you';
                     return (
                       <button
                         key={item.conversationId}
                         type="button"
                         onClick={() =>
-                          navigate(`/s/${encodeURIComponent(space)}/desk/${encodeURIComponent(item.conversationId)}`)
+                          navigate(`/s/${encodeURIComponent(space)}/tasks/${encodeURIComponent(item.conversationId)}`)
                         }
                         className={`group flex w-full flex-col gap-2 rounded-xl border p-3 text-left transition-all ${
                           active
@@ -535,7 +547,7 @@ export function DiscussionPage() {
                               key={item.conversationId}
                               type="button"
                               onClick={() =>
-                                navigate(`/s/${encodeURIComponent(space)}/desk/${encodeURIComponent(item.conversationId)}`)
+                                navigate(`/s/${encodeURIComponent(space)}/tasks/${encodeURIComponent(item.conversationId)}`)
                               }
                               className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] transition-colors ${
                                 active

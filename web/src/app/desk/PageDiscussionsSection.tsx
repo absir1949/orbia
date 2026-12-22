@@ -11,6 +11,7 @@ const STATUS_DOT: Record<DeskStatus, string> = {
   needs_you: 'bg-amber-500',
   to_review: 'bg-emerald-500',
   running: 'bg-blue-500',
+  waiting: 'bg-violet-400',
   done: 'bg-neutral-400 dark:bg-neutral-600',
 };
 
@@ -44,7 +45,7 @@ export function PageDiscussionsSection({ space, pageId, variant, onNavigate }: P
   const items = query.data?.items ?? [];
 
   function openNewDiscussion() {
-    navigate(`/s/${encodeURIComponent(space)}/desk/new?doc=${encodeURIComponent(pageId)}`);
+    navigate(`/s/${encodeURIComponent(space)}/tasks/new?doc=${encodeURIComponent(pageId)}`);
     onNavigate?.();
   }
 
@@ -79,7 +80,7 @@ export function PageDiscussionsSection({ space, pageId, variant, onNavigate }: P
                 type="button"
                 onClick={() => {
                   const targetSpace = item.spaceSlug || space;
-                  navigate(`/s/${encodeURIComponent(targetSpace)}/desk/${encodeURIComponent(item.conversationId)}`);
+                  navigate(`/s/${encodeURIComponent(targetSpace)}/tasks/${encodeURIComponent(item.conversationId)}`);
                   onNavigate?.();
                 }}
                 title={item.title || 'Untitled discussion'}

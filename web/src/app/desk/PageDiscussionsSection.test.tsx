@@ -33,7 +33,7 @@ function renderSection() {
             path="/s/:space/p/:id"
             element={<PageDiscussionsSection space="orbia" pageId="doc-1" variant="docked" />}
           />
-          <Route path="/s/:space/desk/:conversationId" element={<div />} />
+          <Route path="/s/:space/tasks/:conversationId" element={<div />} />
         </Routes>
         <LocationProbe />
       </MemoryRouter>
@@ -67,7 +67,7 @@ describe('PageDiscussionsSection', () => {
 
     fireEvent.click(item);
     await waitFor(() => {
-      expect(screen.getByTestId('location').textContent).toBe('/s/orbia/desk/conv-42');
+      expect(screen.getByTestId('location').textContent).toBe('/s/orbia/tasks/conv-42');
     });
   });
 
@@ -79,7 +79,7 @@ describe('PageDiscussionsSection', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Discuss' }));
     await waitFor(() => {
-      expect(screen.getByTestId('location').textContent).toBe('/s/orbia/desk/new?doc=doc-1');
+      expect(screen.getByTestId('location').textContent).toBe('/s/orbia/tasks/new?doc=doc-1');
     });
   });
 });

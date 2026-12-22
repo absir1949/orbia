@@ -400,6 +400,14 @@ export function JournalPage() {
     [days, flushContent, ensurePersisted, queryClient, toast],
   );
 
+  const handleOpenTask = useCallback(
+    (taskId: string, spaceSlug: string | null) => {
+      const targetSpace = spaceSlug || defaultTaskSpace;
+      navigate(`/s/${encodeURIComponent(targetSpace)}/tasks/${encodeURIComponent(taskId)}`);
+    },
+    [defaultTaskSpace, navigate],
+  );
+
   const handleConvertToTask = useCallback(
     async (node: JournalNode) => {
       await flushContent(node);
@@ -414,29 +422,24 @@ export function JournalPage() {
         const updated = await api.updateJournalNode(node.id, { taskId: created.conversationId });
         updateDayNodes(node.date, (list) => list.map((n) => (n.id === node.id ? updated : n)));
         void queryClient.invalidateQueries({ queryKey: ['assistant', 'conversations'] });
-        toast('Converted to Task');
+        toast('Converted to Task', 'info', {
+          label: 'Open in Tasks →',
+          onClick: () => handleOpenTask(created.conversationId, created.spaceSlug || defaultTaskSpace),
+        });
       } catch (err) {
         toast(err instanceof Error ? err.message : 'Failed to convert to task', 'error');
       }
     },
-    [flushContent, ensurePersisted, defaultTaskSpace, updateDayNodes, queryClient, toast],
+    [flushContent, ensurePersisted, defaultTaskSpace, updateDayNodes, queryClient, toast, handleOpenTask],
   );
 
   const handleMoveToToday = useCallback(
     async (node: JournalNode) => {
       if (node.date === today) return;
       await handleMoveNode(node, { date: today, parentId: null });
-      toast('Moved to Today');
+      toast('Moved to Today', 'info');
     },
     [today, handleMoveNode, toast],
-  );
-
-  const handleOpenTask = useCallback(
-    (taskId: string, spaceSlug: string | null) => {
-      const targetSpace = spaceSlug || defaultTaskSpace;
-      navigate(`/s/${encodeURIComponent(targetSpace)}/tasks/${encodeURIComponent(taskId)}`);
-    },
-    [defaultTaskSpace, navigate],
   );
 
   // Flattened visible rows across all displayed days for smooth cross-day ArrowUp/ArrowDown navigation.
@@ -845,7 +848,22 @@ export function JournalPage() {
                     }}
                     className="w-full resize-none border-none bg-transparent text-[26px] font-bold tracking-tight text-neutral-900 outline-none placeholder:text-neutral-300 dark:text-neutral-100 dark:placeholder:text-neutral-700"
                   />
-                  {!zoomedContext.rootNode.linkedTask && (
+                  {zoomedContext.rootNode.linkedTask ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleOpenTask(
+                          zoomedContext.rootNode.linkedTask!.conversationId,
+                          zoomedContext.rootNode.linkedTask!.spaceSlug,
+                        )
+                      }
+                      className="mt-1.5 inline-flex shrink-0 items-center gap-1.5 rounded-md bg-neutral-100 px-2.5 py-1 text-xs font-medium text-neutral-700 transition-colors hover:bg-neutral-200/80 dark:bg-white/[0.08] dark:text-neutral-200 dark:hover:bg-white/15"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                      <span>Open Task</span>
+                      <ArrowUpRight className="h-3.5 w-3.5 text-neutral-400" />
+                    </button>
+                  ) : (
                     <button
                       type="button"
                       onClick={() => void handleConvertToTask(zoomedContext.rootNode)}

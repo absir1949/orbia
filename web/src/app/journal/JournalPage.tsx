@@ -3,7 +3,7 @@ import { useLocation, useNavigate, useParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpRight, CalendarDays, PanelLeftClose, PanelLeftOpen, Plus } from 'lucide-react';
 import type { JournalDayStream, JournalNode } from '@shared/contracts';
-import { formatJournalLongDate, localJournalDate, relativeJournalLabel } from '@shared/journal';
+import { localJournalDate } from '@shared/journal';
 import { api } from '../api';
 import { useCustomHeader } from '../Shell';
 import { useLocalStorage } from '../hooks';
@@ -931,14 +931,12 @@ export function JournalPage() {
               <div className="flex flex-col gap-12">
                 {visibleDays.map((day) => {
                   const rows = flatRowsByDay.get(day.date) ?? [];
-                  const rel = relativeJournalLabel(day.date, today);
-                  const longDate = formatJournalLongDate(day.date);
                   const isToday = day.date === today;
 
                   return (
                     <section key={day.date} data-journal-day={day.date}>
                       {/* Date heading — aligned with bullet dot left edge; click to focus that day */}
-                      <div className="mb-3 flex items-baseline gap-2.5">
+                      <div className="mb-3 flex items-baseline">
                         <button
                           type="button"
                           onClick={() =>
@@ -946,11 +944,8 @@ export function JournalPage() {
                           }
                           className="text-left text-[24px] font-bold tracking-tight text-neutral-900 transition-opacity hover:opacity-75 dark:text-neutral-100"
                         >
-                          {rel ?? day.date}
+                          {day.date}
                         </button>
-                        <span className="text-[13px] text-neutral-400 dark:text-neutral-500">
-                          {rel ? `${longDate} · ${day.date}` : longDate}
-                        </span>
                       </div>
 
                       <div className="flex flex-col">

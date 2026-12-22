@@ -864,7 +864,7 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
     const created = await assistantStore.insertConversation({
       userId: user.id,
       title: body.title,
-      cursorAgentId: '',
+      cursorAgentId: `task-${randomUUID()}`,
       model: 'auto',
       spaceSlug: body.space,
       kind: 'discussion',

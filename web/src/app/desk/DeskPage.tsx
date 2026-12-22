@@ -82,7 +82,9 @@ export function DeskPage() {
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskNotes, setNewTaskNotes] = useState('');
   const [newTaskSpace, setNewTaskSpace] = useState(space);
+  const [newTaskAgentId, setNewTaskAgentId] = useState<string>('host');
   const [spaceMenuOpen, setSpaceMenuOpen] = useState(false);
+  const [agentMenuOpen, setAgentMenuOpen] = useState(false);
   const [draggingItem, setDraggingItem] = useState<{
     id: string;
     from: DeskStatus;
@@ -125,18 +127,20 @@ export function DeskPage() {
   useEffect(() => {
     if (!newTaskOpen) {
       setSpaceMenuOpen(false);
+      setAgentMenuOpen(false);
       return;
     }
     newTaskTitleRef.current?.focus();
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         if (spaceMenuOpen) setSpaceMenuOpen(false);
+        else if (agentMenuOpen) setAgentMenuOpen(false);
         else setNewTaskOpen(false);
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [newTaskOpen, spaceMenuOpen]);
+  }, [newTaskOpen, spaceMenuOpen, agentMenuOpen]);
 
   const agentsQuery = useQuery({
     queryKey: ['agents'],
@@ -191,7 +195,14 @@ export function DeskPage() {
   });
 
   const createTask = useMutation({
-    mutationFn: (body: { title: string; space: string; deskStatus: 'inbox' | 'needs_you'; openAfter?: boolean; initialNotes?: string }) =>
+    mutationFn: (body: {
+      title: string;
+      space: string;
+      deskStatus: 'inbox' | 'needs_you';
+      openAfter?: boolean;
+      initialNotes?: string;
+      agentId?: string;
+    }) =>
       api.createDeskItem({
         title: body.title,
         space: body.space,
@@ -203,8 +214,12 @@ export function DeskPage() {
       setNewTaskNotes('');
       void queryClient.invalidateQueries({ queryKey: ['assistant', 'conversations'] });
       if (vars.openAfter) {
+        const autoSendMessage = vars.initialNotes ? `${vars.title}\n\n${vars.initialNotes}` : vars.title;
         navigate(`/s/${encodeURIComponent(created.spaceSlug || vars.space)}/tasks/${encodeURIComponent(created.conversationId)}`, {
-          state: vars.initialNotes ? { initialDraft: vars.initialNotes } : undefined,
+          state: {
+            initialAgentId: vars.agentId || 'host',
+            autoSendMessage,
+          },
         });
       }
     },
@@ -265,6 +280,7 @@ export function DeskPage() {
         deskStatus: 'needs_you',
         openAfter: true,
         initialNotes: notes || undefined,
+        agentId: newTaskAgentId,
       });
     } else {
       createTask.mutate({
@@ -801,54 +817,124 @@ export function DeskPage() {
               onClick={(e) => {
                 e.stopPropagation();
                 if (spaceMenuOpen) setSpaceMenuOpen(false);
+                if (agentMenuOpen) setAgentMenuOpen(false);
               }}
             >
-              {/* Top breadcrumb: Space pill + subtle close */}
+              {/* Top breadcrumb: Space pill + Agent pill + subtle close */}
               <div className="flex items-center justify-between px-5 pt-4 pb-1">
-                <div className="relative flex items-center gap-1.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSpaceMenuOpen((v) => !v);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-neutral-100/90 px-2 py-1 font-medium text-neutral-700 transition-colors hover:bg-neutral-200/70 dark:bg-white/[0.08] dark:text-neutral-200 dark:hover:bg-white/15"
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full bg-neutral-500 dark:bg-neutral-400" />
-                    <span>{selectedSpaceName}</span>
-                    <ChevronDown className="h-3 w-3 text-neutral-400" />
-                  </button>
-                  <span className="text-neutral-300 dark:text-neutral-600">/</span>
-                  <span className="text-neutral-400 dark:text-neutral-500">New task</span>
-
-                  {spaceMenuOpen && (
-                    <div
-                      onClick={(e) => e.stopPropagation()}
-                      className="absolute top-full left-0 z-50 mt-1.5 min-w-[160px] rounded-xl border border-neutral-200/90 bg-white p-1 shadow-lg dark:border-white/15 dark:bg-neutral-900"
+                <div className="flex items-center gap-1.5 text-xs">
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setAgentMenuOpen(false);
+                        setSpaceMenuOpen((v) => !v);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-neutral-100/90 px-2 py-1 font-medium text-neutral-700 transition-colors hover:bg-neutral-200/70 dark:bg-white/[0.08] dark:text-neutral-200 dark:hover:bg-white/15"
                     >
-                      {spaceOptions.map((s) => {
-                        const active = s.slug === newTaskSpace;
-                        return (
-                          <button
-                            key={s.slug}
-                            type="button"
-                            onClick={() => {
-                              setNewTaskSpace(s.slug);
-                              setSpaceMenuOpen(false);
-                            }}
-                            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
-                              active
-                                ? 'bg-neutral-100 font-medium text-neutral-950 dark:bg-white/10 dark:text-white'
-                                : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/[0.06]'
-                            }`}
+                      <span className="h-1.5 w-1.5 rounded-full bg-neutral-500 dark:bg-neutral-400" />
+                      <span>{selectedSpaceName}</span>
+                      <ChevronDown className="h-3 w-3 text-neutral-400" />
+                    </button>
+
+                    {spaceMenuOpen && (
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute top-full left-0 z-50 mt-1.5 min-w-[160px] rounded-xl border border-neutral-200/90 bg-white p-1 shadow-lg dark:border-white/15 dark:bg-neutral-900"
+                      >
+                        {spaceOptions.map((s) => {
+                          const active = s.slug === newTaskSpace;
+                          return (
+                            <button
+                              key={s.slug}
+                              type="button"
+                              onClick={() => {
+                                setNewTaskSpace(s.slug);
+                                setSpaceMenuOpen(false);
+                              }}
+                              className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                                active
+                                  ? 'bg-neutral-100 font-medium text-neutral-950 dark:bg-white/10 dark:text-white'
+                                  : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{s.name}</span>
+                              {active && <Check className="h-3 w-3 shrink-0 text-neutral-500" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <span className="text-neutral-300 dark:text-neutral-600">/</span>
+
+                  {(() => {
+                    const agentList = agentsQuery.data?.items ?? [];
+                    const selectedAgent = agentMap.get(newTaskAgentId);
+                    const agentLabel = selectedAgent?.name ?? 'Host';
+                    const agentColor = selectedAgent?.color ?? '#2563eb';
+                    return (
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSpaceMenuOpen(false);
+                            setAgentMenuOpen((v) => !v);
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-neutral-100/90 px-2 py-1 font-medium text-neutral-700 transition-colors hover:bg-neutral-200/70 dark:bg-white/[0.08] dark:text-neutral-200 dark:hover:bg-white/15"
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: agentColor }} />
+                          <span className="max-w-[150px] truncate">{agentLabel}</span>
+                          {selectedAgent?.runtime === 'external' && (
+                            <span className="rounded bg-black/[0.06] px-1 py-px text-[9.5px] font-normal text-neutral-500 dark:bg-white/10 dark:text-neutral-400">
+                              Ext
+                            </span>
+                          )}
+                          <ChevronDown className="h-3 w-3 text-neutral-400" />
+                        </button>
+
+                        {agentMenuOpen && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute top-full left-0 z-50 mt-1.5 min-w-[190px] rounded-xl border border-neutral-200/90 bg-white p-1 shadow-lg dark:border-white/15 dark:bg-neutral-900"
                           >
-                            <span className="truncate">{s.name}</span>
-                            {active && <Check className="h-3 w-3 shrink-0 text-neutral-500" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                            {agentList.map((a) => {
+                              const active = a.id === newTaskAgentId;
+                              return (
+                                <button
+                                  key={a.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setNewTaskAgentId(a.id);
+                                    setAgentMenuOpen(false);
+                                  }}
+                                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                                    active
+                                      ? 'bg-neutral-100 font-medium text-neutral-950 dark:bg-white/10 dark:text-white'
+                                      : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/[0.06]'
+                                  }`}
+                                >
+                                  <span className="flex min-w-0 items-center gap-1.5">
+                                    <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: a.color }} />
+                                    <span className="truncate">{a.name}</span>
+                                    {a.runtime === 'external' && (
+                                      <span className="shrink-0 rounded bg-black/[0.05] px-1 py-px text-[9.5px] text-neutral-400 dark:bg-white/10">
+                                        Ext
+                                      </span>
+                                    )}
+                                  </span>
+                                  {active && <Check className="h-3 w-3 shrink-0 text-neutral-500" />}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <button

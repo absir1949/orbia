@@ -106,11 +106,15 @@ export function DiscussionPage() {
   const chrome = useCustomHeader();
   const run = useAssistantRun();
 
-  const [selectedAdvisorId, setSelectedAdvisorId] = useState<string>('host');
+  const [selectedAdvisorId, setSelectedAdvisorId] = useState<string>(() => {
+    const state = location.state as { initialAgentId?: string } | null;
+    return state?.initialAgentId || 'host';
+  });
   const [draft, setDraft] = useState(() => {
     const state = location.state as { initialDraft?: string } | null;
     return state?.initialDraft ?? '';
   });
+  const autoSentForRef = useRef<string | null>(null);
   const [expandedDocId, setExpandedDocId] = useState<string | null>(null);
   const [leftRailCollapsed, setLeftRailCollapsed] = useLocalStorage('orbia:discussion-left-collapsed', false);
   const [rightRailCollapsed, setRightRailCollapsed] = useLocalStorage('orbia:discussion-right-collapsed', false);
@@ -148,7 +152,24 @@ export function DiscussionPage() {
     queryKey: ['assistant', 'chat', conversationId],
     queryFn: () => api.getAssistantConversation(conversationId),
     enabled: Boolean(conversationId),
+    refetchInterval: (q) => (q.state.data?.deskStatus === 'running' ? 3_000 : false),
   });
+
+  // If this thread's last assistant speaker is an external agent (e.g. Lody), keep it selected for follow-ups.
+  useEffect(() => {
+    const msgs = chatQuery.data?.messages;
+    if (!msgs || msgs.length === 0) return;
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const sp = msgs[i].speakerAgentId;
+      if (sp) {
+        const matched = advisorMap.get(sp);
+        if (matched && 'runtime' in matched && matched.runtime === 'external') {
+          setSelectedAdvisorId(matched.id);
+        }
+        break;
+      }
+    }
+  }, [chatQuery.data?.messages, advisorMap]);
 
   const treeQuery = useQuery({
     queryKey: ['tree', space],
@@ -281,7 +302,9 @@ export function DiscussionPage() {
     setDraft('');
     setPendingUserMessage(displayText);
     const advisorToSend = isSpecialist ? selectedAdvisor.id : null;
-    if (isSpecialist) setSelectedAdvisorId('host');
+    // Keep external agents (like Lody) sticky for multi-turn coding/planning conversations.
+    const isExternal = 'runtime' in selectedAdvisor && selectedAdvisor.runtime === 'external';
+    if (isSpecialist && !isExternal) setSelectedAdvisorId('host');
 
     try {
       const started = await run.start({
@@ -297,6 +320,7 @@ export function DiscussionPage() {
         kind: 'discussion',
         linkedPageIds: linkedPageIds.length > 0 ? linkedPageIds : undefined,
       });
+      void queryClient.invalidateQueries({ queryKey: ['assistant', 'chat', conversationId] });
       void queryClient.invalidateQueries({ queryKey: ['assistant', 'conversations', space] });
       if (isNew && started.conversationId) {
         navigate(`/s/${encodeURIComponent(space)}/tasks/${encodeURIComponent(started.conversationId)}`, { replace: true });
@@ -306,6 +330,42 @@ export function DiscussionPage() {
       toast(err instanceof Error ? err.message : 'Failed to start run', 'error');
     }
   }, [run, draft, selectedAdvisor, conversationId, isNew, space, expandedDocId, linkedPageIds, queryClient, navigate, toast]);
+
+  // Auto-dispatch initial message when launched from `New Task` -> `Start with AI`.
+  useEffect(() => {
+    const state = location.state as { initialAgentId?: string; autoSendMessage?: string } | null;
+    if (!state?.autoSendMessage || !conversationId) return;
+    if (autoSentForRef.current === conversationId) return;
+    autoSentForRef.current = conversationId;
+
+    const agentId = state.initialAgentId || 'host';
+    const message = state.autoSendMessage.trim();
+    if (!message) return;
+    setSelectedAdvisorId(agentId);
+    // Clear router state immediately so a page refresh never re-sends.
+    navigate(location.pathname + location.search, { replace: true, state: null });
+
+    setPendingUserMessage(message);
+    void run
+      .start({
+        message,
+        conversationId,
+        runMode: 'agent',
+        space,
+        pageId: null,
+        currentPath: location.pathname,
+        advisorId: agentId !== 'host' ? agentId : null,
+        kind: 'discussion',
+      })
+      .then(() => {
+        void queryClient.invalidateQueries({ queryKey: ['assistant', 'chat', conversationId] });
+        void queryClient.invalidateQueries({ queryKey: ['assistant', 'conversations', space] });
+      })
+      .catch((err) => {
+        setPendingUserMessage(null);
+        toast(err instanceof Error ? err.message : 'Failed to start run', 'error');
+      });
+  }, [location.state, location.pathname, location.search, conversationId, space, navigate, run, queryClient, toast]);
 
   // Intercept clicks on same-space page links inside AI messages so they open
   // in the right-hand wide document panel instead of navigating away from Discussion.

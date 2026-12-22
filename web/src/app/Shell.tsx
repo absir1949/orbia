@@ -155,6 +155,12 @@ export function Shell() {
         navigate(`/s/${encodeURIComponent(space)}/journal`, { state: { jumpToToday: Date.now() } });
         return;
       }
+      // Cmd+G / Ctrl+G: jump straight to the Tasks board from anywhere.
+      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'g' && space) {
+        event.preventDefault();
+        navigate(`/s/${encodeURIComponent(space)}/tasks`);
+        return;
+      }
       // Cmd+B / Ctrl+B: toggle the sidebar (owner, 15.09; Alt+T below is the
       // everywhere-alternative). Inside a text
       // field or the editor the same keys already mean something — bold in

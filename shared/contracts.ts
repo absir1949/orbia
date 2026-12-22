@@ -3030,12 +3030,12 @@ export interface AssistantConversationsResponse {
  * now); the agent gets it in the workspace.
  */
 export const sendAssistantMessageBodySchema = z.object({
-  message: z.string().trim().min(1).max(12_000),
+  message: z.string().trim().min(1).max(100_000),
   /**
    * What the chat shows (and stores, and titles the conversation with) as this user message when `message` is an
    * internal instruction prompt built by the app ("Check against writing rules"). The model still gets `message`.
    */
-  displayMessage: z.string().trim().min(1).max(500).optional(),
+  displayMessage: z.string().trim().min(1).max(100_000).optional(),
   conversationId: z.string().uuid().nullable().optional(),
   startNew: z.boolean().optional(),
   runMode: z.enum(['ask', 'agent']).default('ask'),

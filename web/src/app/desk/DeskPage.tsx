@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronLeft, ChevronRight, MessageSquare, Plus, Sparkles, X, Zap } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, MessageSquare, PanelLeftClose, PanelLeftOpen, Plus, Sparkles, X, Zap } from 'lucide-react';
 import type { ActionGate, AssistantConversationSummary, DeskStatus } from '@shared/contracts';
 import { api } from '../api';
+import { useCustomHeader } from '../Shell';
+import { NotificationsBell } from '../header/NotificationsBell';
+import { HEADER_ICON_BUTTON } from '../header/PageActionsMenu';
 import { useToast } from '../ui/Toast';
 import { ActionGateCard } from './ActionGateCard';
 
@@ -56,6 +59,7 @@ export function DeskPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const chrome = useCustomHeader();
   const [doneExpanded, setDoneExpanded] = useState(false);
   const [activeGateModal, setActiveGateModal] = useState<{
     gate: ActionGate;
@@ -138,23 +142,38 @@ export function DeskPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-neutral-50/60 dark:bg-neutral-950">
-      {/* Header */}
-      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-neutral-200/80 bg-white px-6 py-3 dark:border-white/10 dark:bg-neutral-900/60">
-        <div className="min-w-0">
-          <h1 className="text-[15px] font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">Desk</h1>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400">
-            Active discussions and agent work in this space, ordered by what needs you first.
-          </p>
+      {/* Merged single-row header */}
+      <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-3 border-b border-neutral-200/80 bg-white/95 px-2.5 backdrop-blur dark:border-white/10 dark:bg-neutral-950/95">
+        <div className="flex min-w-0 items-center gap-2">
+          {chrome && (
+            <button
+              type="button"
+              onClick={chrome.onToggleCollapse}
+              data-sidebar-toggle=""
+              aria-label={chrome.collapsed ? 'Show sidebar' : 'Hide sidebar'}
+              title={chrome.collapsed ? 'Show sidebar (⌘B)' : 'Hide sidebar (⌘B)'}
+              className={HEADER_ICON_BUTTON}
+            >
+              {chrome.collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            </button>
+          )}
+          <h1 className="shrink-0 text-[14px] font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">Desk</h1>
+          <span className="hidden truncate text-xs text-neutral-400 sm:inline dark:text-neutral-500">
+            Active discussions and agent work, ordered by what needs you first
+          </span>
         </div>
-        <button
-          type="button"
-          onClick={openNewDiscussion}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          New Discussion
-        </button>
-      </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={openNewDiscussion}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Discussion
+          </button>
+          {chrome && <NotificationsBell />}
+        </div>
+      </header>
 
       {/* Columns */}
       <div className="min-h-0 flex-1 overflow-auto p-5">

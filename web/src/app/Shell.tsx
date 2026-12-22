@@ -50,6 +50,31 @@ interface HeaderInfo {
 // this context and the header reads it back out.
 const SetHeaderInfoContext = createContext<(info: HeaderInfo | null) => void>(() => {});
 
+interface ShellChrome {
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+  setCustomHeader: (custom: boolean) => void;
+}
+
+const ShellChromeContext = createContext<ShellChrome | null>(null);
+
+/** Access Shell's sidebar collapse state from a routed page that renders its own merged top bar. */
+export function useShellChrome(): ShellChrome | null {
+  return useContext(ShellChromeContext);
+}
+
+/** Hide Shell's default top Header while the calling page is mounted so it can render a single merged top bar. */
+export function useCustomHeader(): ShellChrome | null {
+  const chrome = useContext(ShellChromeContext);
+  const setCustomHeader = chrome?.setCustomHeader;
+  useEffect(() => {
+    if (!setCustomHeader) return;
+    setCustomHeader(true);
+    return () => setCustomHeader(false);
+  }, [setCustomHeader]);
+  return chrome;
+}
+
 /** Call from a routed page to populate the shell's breadcrumbs; pass null while loading/absent. */
 export function useSetHeaderInfo(info: HeaderInfo | null) {
   const setInfo = useContext(SetHeaderInfoContext);
@@ -78,6 +103,7 @@ export function Shell() {
   // effect at its own breakpoint (Sidebar.tsx's responsive classes), so
   // flipping both unconditionally needs no viewport detection here.
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [customHeader, setCustomHeader] = useState(false);
   const [headerInfo, setHeaderInfo] = useState<HeaderInfo | null>(null);
   const [pagePresence, setPagePresence] = useState<PagePresencePerson[] | null>(null);
   // The empty slot in the header after the breadcrumbs, where a board / table / form / file page portals its Properties toggle.
@@ -170,6 +196,17 @@ export function Shell() {
     setMobileSidebarOpen(false);
   }, [location.pathname]);
 
+  const toggleSidebar = useCallback(() => {
+    setCollapsed((c) => !c);
+    setMobileSidebarOpen((o) => !o);
+  }, [setCollapsed]);
+
+  const shellChrome: ShellChrome = {
+    collapsed,
+    onToggleCollapse: toggleSidebar,
+    setCustomHeader,
+  };
+
   // Microsoft Teams tab: no sidebar, no app header — a slim header with the title and "Open in browser".
   const embedded = isTeamsEmbedded();
 
@@ -184,7 +221,7 @@ export function Shell() {
       />}
       <div className="flex min-w-0 flex-1 flex-col">
         {embedded ? <TeamsEmbeddedHeader title={headerInfo?.title} /> : <DemoBanner />}
-        {!embedded && <Header
+        {!embedded && !customHeader && <Header
           space={space}
           pageId={headerInfo?.pageId}
           pagePath={headerInfo?.pagePath}
@@ -195,10 +232,7 @@ export function Shell() {
           canSaveOffline={headerInfo?.canSaveOffline}
           presence={pagePresence ?? EMPTY_PRESENCE}
           collapsed={collapsed}
-          onToggleCollapse={() => {
-            setCollapsed((c) => !c);
-            setMobileSidebarOpen((o) => !o);
-          }}
+          onToggleCollapse={toggleSidebar}
           onOpenSwitcher={() => openSwitcher()}
           propertiesSlotRef={setPropertiesSlot}
         />}
@@ -211,15 +245,17 @@ export function Shell() {
             overflow:hidden docblock for the double-scroll bug this, plus
             that rule, is hardening against. */}
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-          <SetHeaderInfoContext.Provider value={setHeaderInfo}>
-            <SetPagePresenceContext.Provider value={setPagePresence}>
-              <PropertiesSlotContext.Provider value={propertiesSlot}>
-                <ErrorBoundary resetKey={location.pathname} fallback={(error, reset, eventId) => <PageCrashed onRetry={reset} eventId={eventId} error={error} />}>
-                  <Outlet />
-                </ErrorBoundary>
-              </PropertiesSlotContext.Provider>
-            </SetPagePresenceContext.Provider>
-          </SetHeaderInfoContext.Provider>
+          <ShellChromeContext.Provider value={shellChrome}>
+            <SetHeaderInfoContext.Provider value={setHeaderInfo}>
+              <SetPagePresenceContext.Provider value={setPagePresence}>
+                <PropertiesSlotContext.Provider value={propertiesSlot}>
+                  <ErrorBoundary resetKey={location.pathname} fallback={(error, reset, eventId) => <PageCrashed onRetry={reset} eventId={eventId} error={error} />}>
+                    <Outlet />
+                  </ErrorBoundary>
+                </PropertiesSlotContext.Provider>
+              </SetPagePresenceContext.Provider>
+            </SetHeaderInfoContext.Provider>
+          </ShellChromeContext.Provider>
         </main>
       </div>
       {switcherOpen && <QuickSwitcher space={space} initialQuery={switcherQuery} onClose={() => setSwitcherOpen(false)} />}

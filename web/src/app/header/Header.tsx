@@ -163,7 +163,7 @@ export function Header({ space, pageId, pagePath, title, icon, table, fileAction
           Idle, it is «⋯» → «Start a timer…», whose popover opens under «⋯».
           A page that exists only on this device has no server state to share.
           On a folder listing (no page id) it is the space's own timer. */}
-      {!isLocal && <PageTimer key={`timer-${serverPageId ?? space}`} space={space} pageId={serverPageId} idleClassName="max-md:hidden" {...surfaceProps('timer')} />}
+      {!isLocal && <PageTimer key={`timer-${serverPageId ?? space}`} space={space} pageId={serverPageId} idleTrigger={false} {...surfaceProps('timer')} />}
 
       {/* History: an icon at md+ (below md it is a «⋯» row); opens the surface Header owns. */}
       {serverPageId && pagePath !== undefined && (

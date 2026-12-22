@@ -20,12 +20,17 @@ const CHAT_MARKDOWN_CLASS =
   '[&_td]:border [&_th]:border-neutral-300 [&_td]:border-neutral-300 dark:[&_th]:border-neutral-700 dark:[&_td]:border-neutral-700 ' +
   '[&_th]:px-1 [&_td]:px-1 [&_a]:underline [&_hr]:my-2 [&_hr]:border-neutral-300 dark:[&_hr]:border-neutral-700';
 
+/** Relaxed editorial typography for wide-screen Discussions (styled in styles.css `.orbia-editorial-md`). */
+const EDITORIAL_MARKDOWN_CLASS = 'folio-chat-md orbia-editorial-md';
+
 export interface AssistantMessageContentProps {
   text: string;
   /** Extra classes (the admin analytics cells restyle links and text size). */
   className?: string;
   /** Open every link, in-app ones included, in a new tab (a table the reader must not leave). */
   newTabLinks?: boolean;
+  /** 'compact' for narrow sidebars/tables; 'editorial' for wide-screen reading in Discussions. */
+  variant?: 'compact' | 'editorial';
 }
 
 /** Same markdown, but never throws: a half-written reply (unclosed fence, link or table) that the parser could not take falls back to escaped plain text. */
@@ -42,14 +47,24 @@ function renderStreamingMarkdown(text: string, newTabLinks: boolean | undefined)
  * code are already formatted while the text arrives. `text` changes every animation frame, so it is deferred
  * (React skips intermediate values when the parse falls behind) and the parse is memoized per value.
  */
-export function AssistantStreamingContent({ text, className }: { text: string; className?: string }) {
+export function AssistantStreamingContent({
+  text,
+  className,
+  variant = 'compact',
+}: {
+  text: string;
+  className?: string;
+  variant?: 'compact' | 'editorial';
+}) {
   const deferred = useDeferredValue(text);
   const html = useMemo(() => renderStreamingMarkdown(deferred, undefined), [deferred]);
-  return <div className={className ? `${CHAT_MARKDOWN_CLASS} ${className}` : CHAT_MARKDOWN_CLASS} dangerouslySetInnerHTML={{ __html: html }} />;
+  const base = variant === 'editorial' ? EDITORIAL_MARKDOWN_CLASS : CHAT_MARKDOWN_CLASS;
+  return <div className={className ? `${base} ${className}` : base} dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 /** Assistant reply body: rendered markdown (sanitized), memoized per text — see chatMarkdown.ts. */
-export function AssistantMessageContent({ text, className, newTabLinks }: AssistantMessageContentProps) {
+export function AssistantMessageContent({ text, className, newTabLinks, variant = 'compact' }: AssistantMessageContentProps) {
   const html = useMemo(() => renderChatMarkdown(text, { allLinksNewTab: newTabLinks }), [text, newTabLinks]);
-  return <div className={className ? `${CHAT_MARKDOWN_CLASS} ${className}` : CHAT_MARKDOWN_CLASS} dangerouslySetInnerHTML={{ __html: html }} />;
+  const base = variant === 'editorial' ? EDITORIAL_MARKDOWN_CLASS : CHAT_MARKDOWN_CLASS;
+  return <div className={className ? `${base} ${className}` : base} dangerouslySetInnerHTML={{ __html: html }} />;
 }

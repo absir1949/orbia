@@ -9,6 +9,8 @@ import {
   ExternalLink,
   FileText,
   MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RotateCcw,
   Send,
@@ -23,6 +25,10 @@ import type {
   TreeNode,
 } from '@shared/contracts';
 import { api } from '../api';
+import { useCustomHeader } from '../Shell';
+import { useLocalStorage } from '../hooks';
+import { NotificationsBell } from '../header/NotificationsBell';
+import { HEADER_ICON_BUTTON } from '../header/PageActionsMenu';
 import { useAssistantRun } from '../assistant/runState';
 import { AssistantMessageContent, AssistantStreamingContent } from '../assistant/AssistantMessageContent';
 import { ApprovalCard } from '../assistant/ApprovalCard';
@@ -96,11 +102,14 @@ export function DiscussionPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const chrome = useCustomHeader();
   const run = useAssistantRun();
 
   const [selectedAdvisorId, setSelectedAdvisorId] = useState<string>('host');
   const [draft, setDraft] = useState('');
   const [expandedDocId, setExpandedDocId] = useState<string | null>(null);
+  const [leftRailCollapsed, setLeftRailCollapsed] = useLocalStorage('orbia:discussion-left-collapsed', false);
+  const [rightRailCollapsed, setRightRailCollapsed] = useLocalStorage('orbia:discussion-right-collapsed', false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [showDoneInRail, setShowDoneInRail] = useState(false);
   const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null);
@@ -233,6 +242,7 @@ export function DiscussionPage() {
   const handleAttachDoc = useCallback(
     (pageId: string) => {
       setPickerOpen(false);
+      setRightRailCollapsed(false);
       const next = [...new Set([...linkedPageIds, pageId])];
       setLocalLinkedIds(next);
       if (conversationId) {
@@ -240,7 +250,7 @@ export function DiscussionPage() {
       }
       setExpandedDocId(pageId);
     },
-    [linkedPageIds, conversationId, updateThread],
+    [linkedPageIds, conversationId, updateThread, setRightRailCollapsed],
   );
 
   const handleDetachDoc = useCallback(
@@ -272,7 +282,7 @@ export function DiscussionPage() {
     try {
       const started = await run.start({
         message: promptText,
-        displayMessage: displayText,
+        ...(displayText !== promptText ? { displayMessage: displayText } : {}),
         conversationId: conversationId ?? undefined,
         startNew: isNew ? true : undefined,
         runMode: 'agent',
@@ -293,6 +303,26 @@ export function DiscussionPage() {
     }
   }, [run, draft, selectedAdvisor, conversationId, isNew, space, expandedDocId, linkedPageIds, queryClient, navigate, toast]);
 
+  // Intercept clicks on same-space page links inside AI messages so they open
+  // in the right-hand wide document panel instead of navigating away from Discussion.
+  const handleStreamClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      const anchor = (e.target as HTMLElement | null)?.closest('a[href]');
+      if (!anchor) return;
+      const href = anchor.getAttribute('href') ?? '';
+      const match = href.match(/^\/s\/([^/\s#?]+)\/p\/([A-Za-z0-9_-]{6,120})/);
+      if (!match) return;
+      const linkSpace = decodeURIComponent(match[1]!);
+      const pageId = match[2]!;
+      if (linkSpace !== space) return;
+      e.preventDefault();
+      setRightRailCollapsed(false);
+      setExpandedDocId(pageId);
+    },
+    [space, setRightRailCollapsed],
+  );
+
   const activeDeskItems = useMemo(
     () => (deskQuery.data?.items ?? []).filter((item) => (item.deskStatus ?? 'needs_you') !== 'done'),
     [deskQuery.data],
@@ -306,13 +336,25 @@ export function DiscussionPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col bg-white dark:bg-neutral-950">
-      {/* Top Bar */}
-      <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-neutral-200/80 px-4 dark:border-white/10">
-        <div className="flex min-w-0 items-center gap-2 text-[13px]">
+      {/* Merged single-row Top Bar */}
+      <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-3 border-b border-neutral-200/80 bg-white/95 px-2.5 backdrop-blur dark:border-white/10 dark:bg-neutral-950/95">
+        <div className="flex min-w-0 items-center gap-1.5 text-[13px]">
+          {chrome && (
+            <button
+              type="button"
+              onClick={chrome.onToggleCollapse}
+              data-sidebar-toggle=""
+              aria-label={chrome.collapsed ? 'Show sidebar' : 'Hide sidebar'}
+              title={chrome.collapsed ? 'Show sidebar (⌘B)' : 'Hide sidebar (⌘B)'}
+              className={HEADER_ICON_BUTTON}
+            >
+              {chrome.collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => navigate(`/s/${encodeURIComponent(space)}/desk`)}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/10"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/10"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Desk
@@ -344,7 +386,7 @@ export function DiscussionPage() {
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           {!isNew && currentStatus !== 'done' && (
             <button
               type="button"
@@ -365,14 +407,15 @@ export function DiscussionPage() {
               Reopen
             </button>
           )}
+          {chrome && <NotificationsBell />}
         </div>
-      </div>
+      </header>
 
       {/* Elastic Split Body */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Left Discussions List — roomy editorial cards, auto-collapses when right doc expands */}
-        {!docFocused && (
-          <aside className="hidden w-[284px] shrink-0 flex-col border-r border-neutral-200/80 bg-neutral-50/50 lg:flex dark:border-white/10 dark:bg-neutral-900/30">
+        {/* Left Discussions List — collapsible via divider arrow; auto-hides when right doc expands */}
+        {!docFocused && !leftRailCollapsed && (
+          <aside className="hidden w-[264px] shrink-0 flex-col bg-neutral-50/50 lg:flex dark:bg-neutral-900/30">
             <div className="flex items-center justify-between border-b border-neutral-200/60 px-4 py-3 dark:border-white/10">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold tracking-tight text-neutral-700 dark:text-neutral-200">
@@ -504,6 +547,23 @@ export function DiscussionPage() {
           </aside>
         )}
 
+        {/* Quiet divider handle for left Discussions rail (collapse / expand) */}
+        {!docFocused && (
+          <div className="relative hidden w-px shrink-0 bg-neutral-200/80 lg:block dark:bg-white/10">
+            <button
+              type="button"
+              onClick={() => setLeftRailCollapsed((v) => !v)}
+              title={leftRailCollapsed ? 'Show discussions' : 'Hide discussions'}
+              aria-label={leftRailCollapsed ? 'Show discussions' : 'Hide discussions'}
+              className={`absolute top-1/2 z-10 flex h-8 w-5 -translate-y-1/2 items-center justify-center rounded-full border border-neutral-200/90 bg-white text-neutral-500 shadow-xs transition-colors hover:border-neutral-400 hover:text-neutral-900 dark:border-white/15 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:border-white/30 dark:hover:text-white ${
+                leftRailCollapsed ? 'left-1.5' : 'left-1/2 -translate-x-1/2'
+              }`}
+            >
+              {leftRailCollapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
+            </button>
+          </div>
+        )}
+
         {/* Center Discussion Pane — WIDE by default; compresses left when right doc is expanded */}
         <div
           className={
@@ -515,7 +575,8 @@ export function DiscussionPage() {
           {/* Editorial Long-form Stream (Zero Chat Bubbles) */}
           <div
             ref={scrollRef}
-            className={`min-h-0 flex-1 overflow-y-auto ${docFocused ? 'px-4 py-4' : 'px-8 py-7'}`}
+            onClick={handleStreamClick}
+            className={`min-h-0 flex-1 overflow-y-auto ${docFocused ? 'px-5 pt-6 pb-14' : 'px-10 pt-8 pb-20'}`}
           >
             <div className="mx-auto max-w-[740px]">
               {messages.length === 0 && !isThisRunActive && (
@@ -533,8 +594,8 @@ export function DiscussionPage() {
                 const isUser = msg.role === 'user';
                 if (isUser) {
                   return (
-                    <div key={msg.id} className="mb-6 flex justify-end">
-                      <div className="max-w-[78%] rounded-2xl border border-neutral-200/70 bg-neutral-100/90 px-4 py-2.5 text-[14px] leading-relaxed text-neutral-900 dark:border-white/[0.08] dark:bg-white/[0.07] dark:text-neutral-100">
+                    <div key={msg.id} className="mb-8 flex justify-end">
+                      <div className="max-w-[78%] rounded-xl bg-zinc-900/[0.05] px-4 py-2.5 text-[14.5px] leading-relaxed text-zinc-900 dark:bg-white/[0.07] dark:text-zinc-100">
                         <p className="whitespace-pre-wrap">{msg.content}</p>
                       </div>
                     </div>
@@ -542,25 +603,24 @@ export function DiscussionPage() {
                 }
                 const speaker = advisorMap.get(msg.speakerAgentId ?? 'host') ?? advisors[0]!;
                 return (
-                  <article key={msg.id} className="mb-7">
-                    <div className="mb-1.5 flex items-center gap-2">
+                  <article key={msg.id} className="mb-10">
+                    <div className="mb-3 flex items-center gap-2">
                       <span
                         className="inline-block h-2 w-2 rounded-full"
                         style={{ backgroundColor: speaker?.color ?? '#2563eb' }}
                       />
-                      <span className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
+                      <span className="text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">
                         {speaker?.name ?? 'Host'}
                       </span>
                       {speaker?.role && (
-                        <span className="text-[11px] text-neutral-400">{speaker.role}</span>
+                        <span className="text-xs text-neutral-400">{speaker.role}</span>
                       )}
                     </div>
-                    <div className={docFocused ? 'text-[13.5px] leading-relaxed' : 'pl-4 text-[14.5px] leading-7'}>
-                      <AssistantMessageContent
-                        text={msg.content}
-                        className="text-[14.5px] leading-7 [&_p]:my-2 [&_h2]:mt-4 [&_h3]:mt-3"
-                      />
-                    </div>
+                    <AssistantMessageContent
+                      text={msg.content}
+                      variant="editorial"
+                      className={docFocused ? 'text-[14px] leading-[1.7]' : undefined}
+                    />
                   </article>
                 );
               })}
@@ -570,7 +630,10 @@ export function DiscussionPage() {
                   key={gate.id}
                   gate={gate}
                   resolving={resolveGate.isPending && resolveGate.variables?.gateId === gate.id}
-                  onOpenPage={(pid) => setExpandedDocId(pid)}
+                  onOpenPage={(pid) => {
+                    setRightRailCollapsed(false);
+                    setExpandedDocId(pid);
+                  }}
                   onResolve={(gateId, action, note) =>
                     resolveGate.mutate({ gateId, actionId: action.id, note })
                   }
@@ -578,20 +641,19 @@ export function DiscussionPage() {
               ))}
 
               {isThisRunActive && (
-                <article className="mb-7">
-                  <div className="mb-1.5 flex items-center gap-2">
+                <article className="mb-10">
+                  <div className="mb-3 flex items-center gap-2">
                     <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-blue-600" />
-                    <span className="text-xs font-semibold text-neutral-900 dark:text-neutral-100">
+                    <span className="text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">
                       {run.step?.label || (run.step?.status === 'writing' ? 'Writing…' : 'Thinking…')}
                     </span>
                   </div>
                   {run.streamText && (
-                    <div className={docFocused ? 'text-[13.5px]' : 'pl-4'}>
-                      <AssistantStreamingContent
-                        text={run.streamText}
-                        className="text-[14.5px] leading-7 [&_p]:my-2"
-                      />
-                    </div>
+                    <AssistantStreamingContent
+                      text={run.streamText}
+                      variant="editorial"
+                      className={docFocused ? 'text-[14px] leading-[1.7]' : undefined}
+                    />
                   )}
                   {run.approvals.length > 0 && (
                     <div className="mt-3 flex flex-col gap-2 pl-4">
@@ -606,7 +668,7 @@ export function DiscussionPage() {
           </div>
 
           {/* Composer + Advisors Dock */}
-          <div className={`shrink-0 border-t border-neutral-200/70 bg-white dark:border-white/10 dark:bg-neutral-950 ${docFocused ? 'p-3' : 'px-8 py-3.5'}`}>
+          <div className={`shrink-0 border-t border-neutral-200/70 bg-white dark:border-white/10 dark:bg-neutral-950 ${docFocused ? 'p-3' : 'px-10 py-3.5'}`}>
             <div className="mx-auto max-w-[740px]">
               <div className="rounded-xl border border-neutral-200 bg-white focus-within:border-neutral-400 dark:border-white/15 dark:bg-neutral-900">
                 <div className="flex items-center gap-1.5 px-3 pt-2 text-[11px] text-neutral-400">
@@ -695,33 +757,53 @@ export function DiscussionPage() {
           </div>
         </div>
 
-        {/* Single quiet divider handle between Discussion and right Docs pane */}
-        {(docFocused || linkedPageIds.length > 0) && (
-          <div className="relative hidden w-px shrink-0 bg-neutral-200/80 md:block dark:bg-white/10">
-            <button
-              type="button"
-              onClick={() => {
-                if (docFocused) {
-                  setExpandedDocId(null);
-                } else if (linkedPageIds[0]) {
-                  setExpandedDocId(linkedPageIds[0]);
-                }
-              }}
-              title={docFocused ? 'Expand discussion' : 'Expand doc'}
-              aria-label={docFocused ? 'Expand discussion' : 'Expand doc'}
-              className="absolute top-1/2 left-1/2 z-10 flex h-8 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-neutral-200/90 bg-white text-neutral-500 shadow-xs transition-colors hover:border-neutral-400 hover:text-neutral-900 dark:border-white/15 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:border-white/30 dark:hover:text-white"
-            >
-              {docFocused ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
-            </button>
-          </div>
-        )}
+        {/* Quiet divider handle between Discussion and right Docs pane:
+            - Wide doc mode: '>' returns to wide discussion
+            - Docs rail open: '>' collapses the Docs rail to the right
+            - Docs rail collapsed: '<' expands the Docs rail back */}
+        <div className="relative hidden w-px shrink-0 bg-neutral-200/80 md:block dark:bg-white/10">
+          <button
+            type="button"
+            onClick={() => {
+              if (docFocused) {
+                setExpandedDocId(null);
+              } else {
+                setRightRailCollapsed((v) => !v);
+              }
+            }}
+            title={
+              docFocused
+                ? 'Back to wide discussion'
+                : rightRailCollapsed
+                  ? `Show docs (${linkedPageIds.length})`
+                  : 'Hide docs'
+            }
+            aria-label={
+              docFocused
+                ? 'Back to wide discussion'
+                : rightRailCollapsed
+                  ? `Show docs (${linkedPageIds.length})`
+                  : 'Hide docs'
+            }
+            className={`absolute top-1/2 z-10 flex h-8 w-5 -translate-y-1/2 items-center justify-center rounded-full border border-neutral-200/90 bg-white text-neutral-500 shadow-xs transition-colors hover:border-neutral-400 hover:text-neutral-900 dark:border-white/15 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:border-white/30 dark:hover:text-white ${
+              !docFocused && rightRailCollapsed ? 'right-1.5' : 'left-1/2 -translate-x-1/2'
+            }`}
+          >
+            {!docFocused && rightRailCollapsed ? (
+              <ChevronLeft className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
 
-        {/* Right Docs & Outcomes Panel — Narrow rail by default, EXPANDS WIDE on click */}
+        {/* Right Docs & Outcomes Panel — Collapsible rail by default, EXPANDS WIDE when a specific doc is clicked */}
+        {(docFocused || !rightRailCollapsed) && (
         <aside
           className={
             docFocused
               ? 'flex min-w-0 flex-1 flex-col bg-white transition-all dark:bg-neutral-950'
-              : `hidden w-[240px] shrink-0 flex-col bg-neutral-50/70 transition-all md:flex dark:bg-neutral-900/40 ${linkedPageIds.length === 0 ? 'border-l border-neutral-200/80 dark:border-white/10' : ''}`
+              : 'hidden w-[240px] shrink-0 flex-col bg-neutral-50/70 transition-all md:flex dark:bg-neutral-900/40'
           }
         >
           {!docFocused ? (
@@ -808,16 +890,43 @@ export function DiscussionPage() {
             </div>
           ) : (
             <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex h-9 shrink-0 items-center justify-between border-b border-neutral-200/70 bg-white px-4 text-xs dark:border-white/10 dark:bg-neutral-950">
-                <span className="truncate font-semibold text-neutral-900 dark:text-neutral-100">
-                  {expandedDoc?.title ?? expandedDocId}
-                </span>
+              <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-neutral-200/70 bg-white px-3 text-xs dark:border-white/10 dark:bg-neutral-950">
+                <div className="flex min-w-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setExpandedDocId(null)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 dark:text-neutral-400 dark:hover:bg-white/10 dark:hover:text-neutral-100"
+                    title="Back to docs list"
+                  >
+                    <ArrowLeft className="h-3 w-3" />
+                    <span>Docs ({linkedPageIds.length})</span>
+                  </button>
+                  <span className="text-neutral-300 dark:text-neutral-700">/</span>
+                  {linkedPageIds.length > 1 ? (
+                    <select
+                      aria-label="Switch linked document"
+                      value={expandedDocId ?? ''}
+                      onChange={(e) => setExpandedDocId(e.target.value)}
+                      className="min-w-0 max-w-[340px] truncate rounded-md border border-neutral-200/80 bg-neutral-50/60 px-2 py-1 text-xs font-semibold text-neutral-900 outline-none hover:border-neutral-300 focus:border-neutral-400 dark:border-white/15 dark:bg-neutral-900 dark:text-neutral-100"
+                    >
+                      {linkedPageIds.map((pid, idx) => (
+                        <option key={pid} value={pid}>
+                          {`${idx + 1}/${linkedPageIds.length} · ${docById.get(pid)?.title ?? pid}`}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="truncate font-semibold text-neutral-900 dark:text-neutral-100">
+                      {expandedDoc?.title ?? expandedDocId}
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() =>
                     navigate(`/s/${encodeURIComponent(space)}/p/${encodeURIComponent(expandedDocId!)}`)
                   }
-                  className="inline-flex items-center gap-1 text-[11px] text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200"
+                  className="inline-flex shrink-0 items-center gap-1 text-[11px] text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200"
                 >
                   Open page
                   <ExternalLink className="h-3 w-3" />
@@ -836,6 +945,7 @@ export function DiscussionPage() {
             </div>
           )}
         </aside>
+        )}
       </div>
     </div>
   );

@@ -72,8 +72,10 @@ body {
   margin: 0;
   background: #ffffff;
   color: #171717;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  -webkit-font-smoothing: antialiased;
+  font-family: "Inter", "PingFang SC", -apple-system, BlinkMacSystemFont, "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", sans-serif;
+  /* Subpixel: macOS default weight; `antialiased` thins CJK/Latin text app-wide. */
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -137,3 +139,207 @@ html:not([data-folio-report='on']) .HelpDialog__btn[href*='github.com/excalidraw
     display: none;
   }
 }
+
+/* Wide-screen editorial AI prose (Discussion view) — tuned after Lody's reading typography */
+.orbia-editorial-md {
+  color: #27272a;
+  font-size: 14.5px;
+  line-height: 1.75;
+  letter-spacing: 0;
+  word-wrap: break-word;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme='light']) .orbia-editorial-md { color: #e4e4e7; }
+}
+html[data-theme='dark'] .orbia-editorial-md { color: #e4e4e7; }
+
+.orbia-editorial-md > :first-child { margin-top: 0; }
+.orbia-editorial-md > :last-child { margin-bottom: 0; }
+
+.orbia-editorial-md p {
+  margin: 0 0 12px;
+}
+.orbia-editorial-md p:has(+ ul),
+.orbia-editorial-md p:has(+ ol) {
+  margin-bottom: 8px;
+}
+
+.orbia-editorial-md strong {
+  font-weight: 600;
+  color: #09090b;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme='light']) .orbia-editorial-md strong { color: #fafafa; }
+}
+html[data-theme='dark'] .orbia-editorial-md strong { color: #fafafa; }
+
+.orbia-editorial-md h1,
+.orbia-editorial-md h2,
+.orbia-editorial-md h3,
+.orbia-editorial-md h4 {
+  font-weight: 600;
+  color: #09090b;
+  letter-spacing: -0.02em;
+  line-height: 1.38;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme='light']) .orbia-editorial-md :is(h1, h2, h3, h4) { color: #fafafa; }
+}
+html[data-theme='dark'] .orbia-editorial-md :is(h1, h2, h3, h4) { color: #fafafa; }
+
+.orbia-editorial-md h1 { font-size: 18px; margin: 24px 0 10px; }
+.orbia-editorial-md h2 { font-size: 16px; margin: 22px 0 8px; }
+.orbia-editorial-md h3 { font-size: 14.5px; margin: 18px 0 6px; }
+.orbia-editorial-md h4 { font-size: 14px; margin: 14px 0 6px; }
+
+.orbia-editorial-md ul,
+.orbia-editorial-md ol {
+  margin: 8px 0 14px;
+  padding-left: 0;
+  list-style: none;
+}
+.orbia-editorial-md li > ul,
+.orbia-editorial-md li > ol {
+  margin: 4px 0;
+}
+.orbia-editorial-md ol {
+  counter-reset: orbia-ol;
+}
+.orbia-editorial-md li {
+  position: relative;
+  padding-left: 22px;
+  margin-top: 7px;
+}
+.orbia-editorial-md li:first-child {
+  margin-top: 0;
+}
+.orbia-editorial-md li > p {
+  margin: 0;
+  display: inline;
+}
+.orbia-editorial-md ul > li::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 0.88em;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  transform: translateY(-50%);
+  background-color: #a1a1aa;
+}
+.orbia-editorial-md ol > li {
+  counter-increment: orbia-ol;
+}
+.orbia-editorial-md ol > li::before {
+  content: counter(orbia-ol) '.';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 18px;
+  text-align: right;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: #71717a;
+}
+
+/* Quiet editorial links — blends into prose at rest, highlights gently on hover */
+.orbia-editorial-md a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(24, 24, 27, 0.28);
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  border-radius: 3px;
+  transition: color 0.15s ease, background-color 0.15s ease, text-decoration-color 0.15s ease;
+}
+.orbia-editorial-md a:hover {
+  color: #09090b;
+  background-color: rgba(24, 24, 27, 0.055);
+  text-decoration-color: rgba(24, 24, 27, 0.65);
+}
+.orbia-editorial-md a[href^="/s/"] {
+  padding: 0 2px;
+  margin: 0 1px;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme='light']) .orbia-editorial-md a {
+    text-decoration-color: rgba(244, 244, 245, 0.3);
+  }
+  html:not([data-theme='light']) .orbia-editorial-md a:hover {
+    color: #fafafa;
+    background-color: rgba(255, 255, 255, 0.09);
+    text-decoration-color: rgba(244, 244, 245, 0.7);
+  }
+}
+html[data-theme='dark'] .orbia-editorial-md a {
+  text-decoration-color: rgba(244, 244, 245, 0.3);
+}
+html[data-theme='dark'] .orbia-editorial-md a:hover {
+  color: #fafafa;
+  background-color: rgba(255, 255, 255, 0.09);
+  text-decoration-color: rgba(244, 244, 245, 0.7);
+}
+
+.orbia-editorial-md blockquote {
+  margin: 14px 0;
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid #d4d4d8;
+  color: #71717a;
+}
+.orbia-editorial-md code {
+  border-radius: 4px;
+  background-color: rgba(0, 0, 0, 0.055);
+  padding: 1px 5px;
+  font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, monospace;
+  font-size: 0.88em;
+}
+.orbia-editorial-md pre {
+  margin: 14px 0;
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background-color: #fafafa;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.orbia-editorial-md pre code {
+  background: transparent;
+  padding: 0;
+}
+.orbia-editorial-md table {
+  margin: 14px 0;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.orbia-editorial-md th,
+.orbia-editorial-md td {
+  border: 1px solid #e4e4e7;
+  padding: 7px 10px;
+  text-align: left;
+}
+.orbia-editorial-md th {
+  background-color: #fafafa;
+  font-weight: 600;
+}
+.orbia-editorial-md hr {
+  margin: 20px 0;
+  border: 0;
+  border-top: 1px solid #e4e4e7;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme='light']) .orbia-editorial-md blockquote { border-left-color: #3f3f46; color: #a1a1aa; }
+  html:not([data-theme='light']) .orbia-editorial-md code { background-color: rgba(255, 255, 255, 0.09); }
+  html:not([data-theme='light']) .orbia-editorial-md pre { border-color: rgba(255, 255, 255, 0.1); background-color: #18181b; }
+  html:not([data-theme='light']) .orbia-editorial-md :is(th, td) { border-color: #27272a; }
+  html:not([data-theme='light']) .orbia-editorial-md th { background-color: rgba(255, 255, 255, 0.04); }
+  html:not([data-theme='light']) .orbia-editorial-md hr { border-top-color: #27272a; }
+}
+html[data-theme='dark'] .orbia-editorial-md blockquote { border-left-color: #3f3f46; color: #a1a1aa; }
+html[data-theme='dark'] .orbia-editorial-md code { background-color: rgba(255, 255, 255, 0.09); }
+html[data-theme='dark'] .orbia-editorial-md pre { border-color: rgba(255, 255, 255, 0.1); background-color: #18181b; }
+html[data-theme='dark'] .orbia-editorial-md :is(th, td) { border-color: #27272a; }
+html[data-theme='dark'] .orbia-editorial-md th { background-color: rgba(255, 255, 255, 0.04); }
+html[data-theme='dark'] .orbia-editorial-md hr { border-top-color: #27272a; }

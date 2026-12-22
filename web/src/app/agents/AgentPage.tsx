@@ -11,12 +11,17 @@ import {
   History,
   Layers,
   MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plug,
   Save,
   Trash2,
 } from 'lucide-react';
 import type { AgentRuntime, AgentScope } from '@shared/contracts';
 import { api } from '../api';
+import { useCustomHeader } from '../Shell';
+import { NotificationsBell } from '../header/NotificationsBell';
+import { HEADER_ICON_BUTTON } from '../header/PageActionsMenu';
 import { useToast } from '../ui/Toast';
 import { AgentRoutinesTab } from './AgentRoutinesTab';
 
@@ -45,6 +50,7 @@ export function AgentPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const chrome = useCustomHeader();
 
   const [tab, setTab] = useState<AgentTab>('instructions');
   const [name, setName] = useState('');
@@ -197,13 +203,25 @@ export function AgentPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white dark:bg-neutral-950">
-      {/* Top Header */}
-      <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-neutral-200 px-6 py-4 dark:border-neutral-800">
+      {/* Merged Top Header */}
+      <header className="relative z-30 flex shrink-0 flex-wrap items-center gap-3 border-b border-neutral-200 bg-white/95 px-3 py-2.5 backdrop-blur dark:border-neutral-800 dark:bg-neutral-950/95">
+        {chrome && (
+          <button
+            type="button"
+            onClick={chrome.onToggleCollapse}
+            data-sidebar-toggle=""
+            aria-label={chrome.collapsed ? 'Show sidebar' : 'Hide sidebar'}
+            title={chrome.collapsed ? 'Show sidebar (⌘B)' : 'Hide sidebar (⌘B)'}
+            className={HEADER_ICON_BUTTON}
+          >
+            {chrome.collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </button>
+        )}
         <span
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white shadow-xs"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white shadow-xs"
           style={{ backgroundColor: color }}
         >
-          <Bot size={18} />
+          <Bot size={16} />
         </span>
 
         <div className="min-w-0 flex-1">
@@ -272,6 +290,7 @@ export function AgentPage() {
             <Save size={13} />
             <span>{saveMutation.isPending ? 'Saving...' : isNew ? 'Create agent' : dirty ? 'Save changes' : 'Saved'}</span>
           </button>
+          {chrome && <NotificationsBell />}
         </div>
       </header>
 

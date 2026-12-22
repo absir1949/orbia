@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Inbox, MessageSquare, PanelLeftClose, PanelLeftOpen, Plus, Sparkles, X, Zap } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleDashed, Clock, FileText, PanelLeftClose, PanelLeftOpen, Plus, Sparkles, X } from 'lucide-react';
 import type { ActionGate, AssistantConversationSummary, DeskStatus } from '@shared/contracts';
 import { api } from '../api';
 import { useCustomHeader } from '../Shell';
@@ -26,31 +26,31 @@ const ACTIVE_COLUMNS: ReadonlyArray<{
   key: Exclude<DeskStatus, 'waiting' | 'done'>;
   title: string;
   emptyText: string;
-  accentClass: string;
+  dotClass: string;
 }> = [
   {
     key: 'inbox',
     title: 'Inbox',
-    emptyText: 'Capture tasks or ideas for later',
-    accentClass: 'bg-neutral-100/70 border-neutral-200/80 dark:bg-white/[0.025] dark:border-white/10',
+    emptyText: 'No tasks yet',
+    dotClass: 'bg-neutral-400',
   },
   {
     key: 'needs_you',
     title: 'Needs You',
-    emptyText: 'Nothing waiting for your input',
-    accentClass: 'bg-amber-50/40 border-amber-200/60 dark:bg-amber-950/15 dark:border-amber-900/40',
+    emptyText: 'All caught up',
+    dotClass: 'bg-amber-500',
   },
   {
     key: 'to_review',
     title: 'To Review',
-    emptyText: 'No finished deliverables waiting',
-    accentClass: 'bg-neutral-100/80 border-neutral-200/80 dark:bg-white/[0.03] dark:border-white/10',
+    emptyText: 'Nothing to review',
+    dotClass: 'bg-blue-500',
   },
   {
     key: 'running',
     title: 'Running',
-    emptyText: 'No active background runs',
-    accentClass: 'bg-neutral-100/80 border-neutral-200/80 dark:bg-white/[0.03] dark:border-white/10',
+    emptyText: 'No active runs',
+    dotClass: 'bg-emerald-500 animate-pulse',
   },
 ];
 
@@ -347,12 +347,12 @@ export function DeskPage() {
         </div>
       </header>
 
-      {/* Columns */}
-      <div className="min-h-0 flex-1 overflow-auto p-5">
+      {/* Columns — borderless Linear-style board */}
+      <div className="min-h-0 flex-1 overflow-auto bg-[#fafafa] px-5 py-4 dark:bg-neutral-950">
         {deskQuery.isLoading ? (
           <div className="p-4 text-sm text-neutral-400">Loading Tasks…</div>
         ) : (
-          <div className="flex min-h-full items-start gap-3.5">
+          <div className="flex min-h-full items-stretch gap-5">
             {ACTIVE_COLUMNS.map((col) => {
               const items = grouped[col.key];
               const canDropHere = Boolean(draggingItem && canMoveToStatus(draggingItem.from, col.key));
@@ -374,22 +374,32 @@ export function DeskPage() {
                     e.preventDefault();
                     handleDropToColumn(col.key);
                   }}
-                  className={`flex min-w-[240px] flex-1 flex-col rounded-xl border p-2.5 transition-colors ${col.accentClass} ${
-                    isDropTarget ? 'ring-2 ring-neutral-900/30 dark:ring-white/40' : ''
+                  className={`flex min-w-[252px] flex-1 flex-col rounded-xl transition-colors ${
+                    isDropTarget ? 'bg-neutral-200/50 ring-1 ring-neutral-900/15 dark:bg-white/[0.05] dark:ring-white/25' : ''
                   }`}
                 >
-                  <div className="mb-2.5 flex items-center justify-between px-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-semibold text-neutral-700 dark:text-neutral-200">{col.title}</span>
-                      <span className="text-[11px] font-medium text-neutral-400">{items.length}</span>
+                  {/* Column header */}
+                  <div className="mb-3 flex items-center justify-between px-1">
+                    <div className="flex items-center gap-2">
+                      {col.key === 'inbox' ? (
+                        <CircleDashed className="h-3.5 w-3.5 text-neutral-400" />
+                      ) : (
+                        <span className={`h-2 w-2 rounded-full ${col.dotClass}`} aria-hidden="true" />
+                      )}
+                      <span className="text-[12.5px] font-medium text-neutral-700 dark:text-neutral-200">{col.title}</span>
+                      {items.length > 0 && (
+                        <span className="text-[11.5px] tabular-nums text-neutral-400 dark:text-neutral-500">
+                          {items.length}
+                        </span>
+                      )}
                     </div>
                     {col.key === 'inbox' && (
                       <button
                         type="button"
                         onClick={openNewTaskModal}
-                        title="Add task to Inbox"
+                        title="Add task to Inbox (C)"
                         aria-label="Add task to Inbox"
-                        className="rounded p-0.5 text-neutral-400 hover:bg-neutral-200/70 hover:text-neutral-800 dark:hover:bg-white/10 dark:hover:text-neutral-200"
+                        className="rounded-md p-1 text-neutral-400 transition-colors hover:bg-neutral-200/70 hover:text-neutral-800 dark:hover:bg-white/10 dark:hover:text-neutral-200"
                       >
                         <Plus className="h-3.5 w-3.5" />
                       </button>
@@ -397,7 +407,7 @@ export function DeskPage() {
                   </div>
 
                   {items.length === 0 ? (
-                    <div className="px-2 py-6 text-center text-xs text-neutral-400 dark:text-neutral-500">
+                    <div className="flex min-h-[120px] items-center justify-center rounded-xl border border-dashed border-neutral-200/70 px-3 text-center text-xs text-neutral-400/80 dark:border-white/[0.07] dark:text-neutral-600">
                       {col.emptyText}
                     </div>
                   ) : (
@@ -407,7 +417,9 @@ export function DeskPage() {
                         const gateAgent = gate ? (agentMap.get(gate.agentId ?? 'host') ?? null) : null;
                         const gateAgentName = gateAgent?.name ?? (gate?.agentId || 'Host');
                         const gateAgentColor = gateAgent?.color ?? '#2563eb';
-                        const sourceTitle = item.title || (item.kind === 'session' ? 'Routine task' : 'Untitled discussion');
+                        const sourceTitle = item.title || (item.kind === 'session' ? 'Routine task' : 'Untitled task');
+                        const linkedCount = item.linkedPageIds?.length ?? 0;
+                        const spaceLabel = scope === 'all' && item.spaceSlug ? (spaceNameMap.get(item.spaceSlug) ?? item.spaceSlug) : null;
                         const handleCardClick = () => {
                           if (gate) {
                             setActiveGateModal({
@@ -421,49 +433,48 @@ export function DeskPage() {
                           }
                         };
                         return (
-                        <div
-                          key={item.conversationId}
-                          draggable={col.key !== 'running'}
-                          onDragStart={(e) => {
-                            const rect = e.currentTarget.getBoundingClientRect();
-                            const panelWidth = 264;
-                            const panelHeight = 256;
-                            const anchorLeft = Math.min(rect.right + 16, window.innerWidth - panelWidth - 16);
-                            const idealTop = rect.top + rect.height / 2 - panelHeight / 2;
-                            const anchorTop = Math.max(64, Math.min(idealTop, window.innerHeight - panelHeight - 16));
-                            setDraggingItem({ id: item.conversationId, from: col.key, anchorLeft, anchorTop });
-                            e.dataTransfer.effectAllowed = 'move';
-                            e.dataTransfer.setData('text/plain', item.conversationId);
-                          }}
-                          onDragEnd={() => {
-                            setDraggingItem(null);
-                            setDragOverCol(null);
-                          }}
-                          onClick={handleCardClick}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              handleCardClick();
-                            }
-                          }}
-                          className={`group cursor-pointer rounded-lg border p-3 shadow-[0_1px_2px_rgb(0_0_0/0.03)] transition-all ${
-                            draggingItem?.id === item.conversationId ? 'opacity-40' : ''
-                          } ${
-                            gate
-                              ? 'border-amber-300/80 bg-white hover:border-amber-400 dark:border-amber-500/35 dark:bg-neutral-900 dark:hover:border-amber-400/60'
-                              : 'border-neutral-200/90 bg-white hover:border-neutral-400 dark:border-white/10 dark:bg-neutral-900 dark:hover:border-white/25'
-                          }`}
-                        >
-                          <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-neutral-400">
-                            {gate ? (
-                              <div className="flex min-w-0 items-center gap-2">
-                                <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-700 dark:text-amber-300">
+                          <div
+                            key={item.conversationId}
+                            draggable={col.key !== 'running'}
+                            onDragStart={(e) => {
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              const panelWidth = 264;
+                              const panelHeight = 256;
+                              const anchorLeft = Math.min(rect.right + 16, window.innerWidth - panelWidth - 16);
+                              const idealTop = rect.top + rect.height / 2 - panelHeight / 2;
+                              const anchorTop = Math.max(64, Math.min(idealTop, window.innerHeight - panelHeight - 16));
+                              setDraggingItem({ id: item.conversationId, from: col.key, anchorLeft, anchorTop });
+                              e.dataTransfer.effectAllowed = 'move';
+                              e.dataTransfer.setData('text/plain', item.conversationId);
+                            }}
+                            onDragEnd={() => {
+                              setDraggingItem(null);
+                              setDragOverCol(null);
+                            }}
+                            onClick={handleCardClick}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleCardClick();
+                              }
+                            }}
+                            className={`group cursor-pointer rounded-xl bg-white px-3.5 py-3 shadow-[0_1px_2px_rgba(0,0,0,0.03)] ring-1 transition-all duration-150 hover:shadow-[0_4px_12px_rgba(0,0,0,0.06)] dark:bg-neutral-900/90 ${
+                              draggingItem?.id === item.conversationId ? 'opacity-35' : ''
+                            } ${
+                              gate
+                                ? 'ring-amber-400/60 hover:ring-amber-500/80 dark:ring-amber-500/40 dark:hover:ring-amber-400/70'
+                                : 'ring-black/[0.06] hover:ring-black/[0.14] dark:ring-white/[0.08] dark:hover:ring-white/[0.18]'
+                            }`}
+                          >
+                            {gate && (
+                              <div className="mb-1.5 flex items-center gap-2 text-[11px]">
+                                <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
                                   <Sparkles className="h-3 w-3" />
                                   Approval
                                 </span>
-                                <span className="inline-flex min-w-0 items-center gap-1 truncate text-neutral-600 dark:text-neutral-300">
+                                <span className="inline-flex min-w-0 items-center gap-1 truncate text-neutral-500 dark:text-neutral-400">
                                   <span
                                     className="h-1.5 w-1.5 shrink-0 rounded-full"
                                     style={{ backgroundColor: gateAgentColor }}
@@ -472,46 +483,36 @@ export function DeskPage() {
                                   <span className="truncate">{gateAgentName}</span>
                                 </span>
                               </div>
-                            ) : (
+                            )}
+
+                            <div className="line-clamp-2 text-[13.5px] font-medium leading-[1.45] text-neutral-900 dark:text-neutral-100">
+                              {gate ? gate.title : (item.title || 'Untitled task')}
+                            </div>
+
+                            {gate?.summary && (
+                              <p className="mt-1 line-clamp-2 text-[12px] leading-snug text-neutral-500 dark:text-neutral-400">
+                                {gate.summary.replace(/[#>*_`]/g, '').trim()}
+                              </p>
+                            )}
+
+                            <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-neutral-400 dark:text-neutral-500">
                               <div className="flex min-w-0 items-center gap-1.5">
-                                {scope === 'all' && item.spaceSlug ? (
-                                  <span className="truncate rounded bg-neutral-100 px-1.5 py-px text-[10.5px] font-medium text-neutral-600 dark:bg-white/[0.07] dark:text-neutral-300">
-                                    {spaceNameMap.get(item.spaceSlug) ?? item.spaceSlug}
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex shrink-0 items-center gap-1 font-medium text-neutral-400 dark:text-neutral-500">
-                                    {col.key === 'inbox' ? (
-                                      <Inbox className="h-3 w-3" />
-                                    ) : item.kind === 'session' ? (
-                                      <Zap className="h-3 w-3 text-emerald-600" />
-                                    ) : (
-                                      <MessageSquare className="h-3 w-3" />
-                                    )}
-                                    <span>Task</span>
+                                {spaceLabel && (
+                                  <span className="truncate rounded-md bg-neutral-100 px-1.5 py-0.5 text-[10.5px] font-medium text-neutral-600 dark:bg-white/[0.07] dark:text-neutral-300">
+                                    {spaceLabel}
                                   </span>
                                 )}
+                                {linkedCount > 0 && !gate && (
+                                  <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-neutral-400 dark:text-neutral-500">
+                                    <FileText className="h-3 w-3" />
+                                    {linkedCount}
+                                  </span>
+                                )}
+                                {gate && <span className="truncate">From: {sourceTitle}</span>}
                               </div>
-                            )}
-                            <span className="shrink-0">{formatRelative(item.updatedAt)}</span>
+                              <span className="shrink-0 tabular-nums">{formatRelative(item.updatedAt)}</span>
+                            </div>
                           </div>
-                          <div className="line-clamp-2 text-[13px] font-medium leading-snug text-neutral-900 dark:text-neutral-100">
-                            {gate ? gate.title : (item.title || 'Untitled discussion')}
-                          </div>
-                          {gate?.summary && (
-                            <p className="mt-1 line-clamp-2 text-[11.5px] leading-snug text-neutral-500 dark:text-neutral-400">
-                              {gate.summary.replace(/[#>*_`]/g, '').trim()}
-                            </p>
-                          )}
-                          <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-neutral-400">
-                            <span className="min-w-0 truncate">
-                              {gate
-                                ? `From: ${sourceTitle}`
-                                : (item.linkedPageIds?.length ?? 0) > 0
-                                  ? `${item.linkedPageIds!.length} linked doc${item.linkedPageIds!.length > 1 ? 's' : ''}`
-                                  : 'No linked docs'}
-                            </span>
-                          </div>
-                        </div>
                         );
                       })}
                     </div>

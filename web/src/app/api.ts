@@ -99,6 +99,7 @@ import type {
   AssistantModelsResponse,
   AssistantSettings,
   DeskAdvisorsResponse,
+  CreateDeskItemBody,
   UpdateConversationBody,
   SharedAssistantKeyInfo,
   AuthState,
@@ -1635,8 +1636,16 @@ export const api = {
 
   listAssistantConversations: () => request<AssistantConversationsResponse>('/api/assistant/conversations'),
 
+  listAllDeskItems: () => request<AssistantConversationsResponse>('/api/assistant/conversations'),
+
   listSpaceDeskItems: (space: string) =>
     request<AssistantConversationsResponse>(`/api/assistant/conversations?space=${encodeURIComponent(space)}`),
+
+  createDeskItem: (body: CreateDeskItemBody) =>
+    request<AssistantConversationSummary>('/api/assistant/conversations', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   listPageDiscussions: (space: string, pageId: string) =>
     request<AssistantConversationsResponse>(

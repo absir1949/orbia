@@ -7,6 +7,7 @@ import { useLocalStorage } from '../hooks';
 import { PanelSection } from '../outline/PanelSection';
 
 const STATUS_DOT: Record<DeskStatus, string> = {
+  inbox: 'bg-neutral-400',
   needs_you: 'bg-amber-500',
   to_review: 'bg-emerald-500',
   running: 'bg-blue-500',

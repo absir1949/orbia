@@ -2792,7 +2792,7 @@ export interface AssistantModelsResponse {
 /** PUT /api/assistant/settings/model */
 export const updateAssistantModelBodySchema = z.object({ model: z.string().trim().min(1).max(250) });
 
-export type DeskStatus = 'needs_you' | 'to_review' | 'running' | 'done';
+export type DeskStatus = 'inbox' | 'needs_you' | 'to_review' | 'running' | 'done';
 export type WorkThreadKind = 'discussion' | 'session' | 'steward';
 
 export type AgentScope = 'global' | 'spaces';
@@ -2963,9 +2963,17 @@ export interface DeskAdvisorsResponse {
   items: DeskAdvisor[];
 }
 
+export const createDeskItemBodySchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  space: z.string().trim().min(1).max(200),
+  deskStatus: z.enum(['inbox', 'needs_you']).default('inbox'),
+  linkedPageIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+});
+export type CreateDeskItemBody = z.infer<typeof createDeskItemBodySchema>;
+
 export const updateConversationBodySchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
-  deskStatus: z.enum(['needs_you', 'to_review', 'running', 'done']).optional(),
+  deskStatus: z.enum(['inbox', 'needs_you', 'to_review', 'running', 'done']).optional(),
   linkedPageIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
 });
 export type UpdateConversationBody = z.infer<typeof updateConversationBodySchema>;

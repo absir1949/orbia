@@ -19,13 +19,18 @@ export function DeskLink({ space, onNavigate }: { space: string; onNavigate?: ()
     location.pathname.startsWith(`/s/${space}/desk/`);
 
   const { data } = useQuery({
-    queryKey: ['assistant', 'conversations', space],
-    queryFn: () => api.listSpaceDeskItems(space),
+    queryKey: ['assistant', 'conversations', 'all'],
+    queryFn: () =>
+      typeof api.listAllDeskItems === 'function'
+        ? api.listAllDeskItems()
+        : api.listSpaceDeskItems(space),
     enabled: Boolean(space),
     staleTime: 15_000,
   });
 
-  const activeCount = (data?.items ?? []).filter((item) => (item.deskStatus ?? 'needs_you') !== 'done').length;
+  const activeCount = (data?.items ?? []).filter(
+    (item) => item.kind !== 'steward' && (item.deskStatus ?? 'needs_you') !== 'done' && item.deskStatus !== 'inbox',
+  ).length;
 
   return (
     <button

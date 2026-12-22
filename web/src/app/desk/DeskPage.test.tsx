@@ -6,14 +6,18 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { ToastProvider } from '../ui/Toast';
 import { DeskPage } from './DeskPage';
 
-const { listSpaceDeskItems, updateAssistantConversation } = vi.hoisted(() => ({
+const { listAllDeskItems, listSpaceDeskItems, createDeskItem, updateAssistantConversation } = vi.hoisted(() => ({
+  listAllDeskItems: vi.fn(),
   listSpaceDeskItems: vi.fn(),
+  createDeskItem: vi.fn(),
   updateAssistantConversation: vi.fn(),
 }));
 
 vi.mock('../api', () => ({
   api: {
+    listAllDeskItems,
     listSpaceDeskItems,
+    createDeskItem,
     updateAssistantConversation,
   },
 }));
@@ -36,28 +40,72 @@ function renderDesk() {
 describe('DeskPage', () => {
   afterEach(() => {
     cleanup();
+    window.localStorage.clear();
+    listAllDeskItems.mockReset();
     listSpaceDeskItems.mockReset();
+    createDeskItem.mockReset();
     updateAssistantConversation.mockReset();
   });
 
-  it('groups threads into Needs You, To Review, Running and keeps Done collapsed until expanded', async () => {
+  it('groups threads into Inbox, Needs You, To Review, Running and keeps Done collapsed until expanded', async () => {
     const now = new Date().toISOString();
+    listAllDeskItems.mockResolvedValue({
+      items: [
+        { conversationId: 'c0', title: 'Update early-bird date', model: 'auto', spaceSlug: 'orbia', kind: 'discussion', deskStatus: 'inbox', linkedPageIds: [], createdAt: now, updatedAt: now },
+        { conversationId: 'c1', title: 'Clarify pricing', model: 'auto', spaceSlug: 'orbia', kind: 'discussion', deskStatus: 'needs_you', linkedPageIds: [], createdAt: now, updatedAt: now },
+        { conversationId: 'c2', title: 'Review PR #5', model: 'auto', spaceSlug: '1step', kind: 'session', deskStatus: 'to_review', linkedPageIds: ['p1'], createdAt: now, updatedAt: now },
+        { conversationId: 'c3', title: 'Finished spec', model: 'auto', spaceSlug: 'orbia', kind: 'discussion', deskStatus: 'done', linkedPageIds: [], createdAt: now, updatedAt: now },
+      ],
+    });
     listSpaceDeskItems.mockResolvedValue({
       items: [
+        { conversationId: 'c0', title: 'Update early-bird date', model: 'auto', spaceSlug: 'orbia', kind: 'discussion', deskStatus: 'inbox', linkedPageIds: [], createdAt: now, updatedAt: now },
         { conversationId: 'c1', title: 'Clarify pricing', model: 'auto', spaceSlug: 'orbia', kind: 'discussion', deskStatus: 'needs_you', linkedPageIds: [], createdAt: now, updatedAt: now },
-        { conversationId: 'c2', title: 'Review PR #5', model: 'auto', spaceSlug: 'orbia', kind: 'session', deskStatus: 'to_review', linkedPageIds: ['p1'], createdAt: now, updatedAt: now },
-        { conversationId: 'c3', title: 'Finished spec', model: 'auto', spaceSlug: 'orbia', kind: 'discussion', deskStatus: 'done', linkedPageIds: [], createdAt: now, updatedAt: now },
       ],
     });
 
     renderDesk();
 
-    await waitFor(() => expect(screen.getByText('Clarify pricing')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Update early-bird date')).toBeTruthy());
+    expect(screen.getByText('Clarify pricing')).toBeTruthy();
     expect(screen.getByText('Review PR #5')).toBeTruthy();
     // Done column starts collapsed so completed items do not clutter the desk.
     expect(screen.queryByText('Finished spec')).toBeNull();
 
     fireEvent.click(screen.getByTitle('Expand Done'));
     await waitFor(() => expect(screen.getByText('Finished spec')).toBeTruthy());
+
+    // Switching from All to current space filters out other spaces' cards.
+    fireEvent.click(screen.getByRole('button', { name: 'orbia' }));
+    await waitFor(() => expect(screen.queryByText('Review PR #5')).toBeNull());
+  });
+
+  it('captures a new Inbox item on Enter without starting a chat run', async () => {
+    listAllDeskItems.mockResolvedValue({ items: [] });
+    createDeskItem.mockResolvedValue({
+      conversationId: 'new-1',
+      title: 'Trim chapter 10',
+      model: 'auto',
+      spaceSlug: 'orbia',
+      kind: 'discussion',
+      deskStatus: 'inbox',
+      linkedPageIds: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    renderDesk();
+
+    const input = await screen.findByPlaceholderText('Add to orbia…');
+    fireEvent.change(input, { target: { value: 'Trim chapter 10' } });
+    fireEvent.submit(input.closest('form')!);
+
+    await waitFor(() =>
+      expect(createDeskItem).toHaveBeenCalledWith({
+        title: 'Trim chapter 10',
+        space: 'orbia',
+        deskStatus: 'inbox',
+      }),
+    );
   });
 });

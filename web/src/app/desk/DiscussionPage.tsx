@@ -368,20 +368,24 @@ export function DiscussionPage() {
               className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
                 currentStatus === 'done'
                   ? 'bg-neutral-100 text-neutral-500 dark:bg-white/10 dark:text-neutral-400'
-                  : currentStatus === 'running'
-                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                    : currentStatus === 'to_review'
-                      ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
-                      : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
+                  : currentStatus === 'inbox'
+                    ? 'bg-neutral-100 text-neutral-600 dark:bg-white/10 dark:text-neutral-300'
+                    : currentStatus === 'running'
+                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                      : currentStatus === 'to_review'
+                        ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                        : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
               }`}
             >
               {currentStatus === 'done'
                 ? 'Done'
-                : currentStatus === 'running'
-                  ? 'Running'
-                  : currentStatus === 'to_review'
-                    ? 'To Review'
-                    : 'Needs You'}
+                : currentStatus === 'inbox'
+                  ? 'Inbox'
+                  : currentStatus === 'running'
+                    ? 'Running'
+                    : currentStatus === 'to_review'
+                      ? 'To Review'
+                      : 'Needs You'}
             </span>
           )}
         </div>
@@ -455,9 +459,17 @@ export function DiscussionPage() {
                         ? 'animate-pulse bg-emerald-500'
                         : status === 'to_review'
                           ? 'bg-blue-500'
-                          : 'bg-amber-500';
+                          : status === 'inbox'
+                            ? 'bg-neutral-400'
+                            : 'bg-amber-500';
                     const statusLabel =
-                      status === 'running' ? 'Running' : status === 'to_review' ? 'To review' : 'Needs you';
+                      status === 'running'
+                        ? 'Running'
+                        : status === 'to_review'
+                          ? 'To review'
+                          : status === 'inbox'
+                            ? 'Inbox'
+                            : 'Needs you';
                     return (
                       <button
                         key={item.conversationId}
@@ -582,10 +594,14 @@ export function DiscussionPage() {
               {messages.length === 0 && !isThisRunActive && (
                 <div className="py-12 text-center">
                   <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
-                    Start a Discussion
+                    {currentStatus === 'inbox' && !isNew
+                      ? (chatQuery.data?.title || 'Inbox item')
+                      : 'Start a Discussion'}
                   </h2>
                   <p className="mx-auto mt-1.5 max-w-md text-sm text-neutral-500 dark:text-neutral-400">
-                    Think through a problem with Host in wide editorial view. Call on Red Team, First Principles, or Consistency advisors whenever you need a sharper angle.
+                    {currentStatus === 'inbox' && !isNew
+                      ? 'Captured in Inbox. Attach docs, mark Done when finished, or write below whenever you are ready to discuss with your agents.'
+                      : 'Think through a problem with Host in wide editorial view. Call on Red Team, First Principles, or Consistency advisors whenever you need a sharper angle.'}
                   </p>
                 </div>
               )}

@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronLeft, ChevronRight, MessageSquare, PanelLeftClose, PanelLeftOpen, Plus, Sparkles, X, Zap } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Inbox, MessageSquare, PanelLeftClose, PanelLeftOpen, Plus, Sparkles, X, Zap } from 'lucide-react';
 import type { ActionGate, AssistantConversationSummary, DeskStatus } from '@shared/contracts';
 import { api } from '../api';
 import { useCustomHeader } from '../Shell';
+import { useLocalStorage } from '../hooks';
 import { NotificationsBell } from '../header/NotificationsBell';
 import { HEADER_ICON_BUTTON } from '../header/PageActionsMenu';
 import { useToast } from '../ui/Toast';
@@ -28,6 +29,12 @@ const ACTIVE_COLUMNS: ReadonlyArray<{
   accentClass: string;
 }> = [
   {
+    key: 'inbox',
+    title: 'Inbox',
+    emptyText: 'Capture tasks or ideas for later',
+    accentClass: 'bg-neutral-100/70 border-neutral-200/80 dark:bg-white/[0.025] dark:border-white/10',
+  },
+  {
     key: 'needs_you',
     title: 'Needs You',
     emptyText: 'Nothing waiting for your input',
@@ -48,11 +55,11 @@ const ACTIVE_COLUMNS: ReadonlyArray<{
 ];
 
 /**
- * Space Desk (`/s/:space/desk`): attention-priority live view of all active
- * Discussions and Sessions in this space.
+ * Global & Space Desk (`/s/:space/desk`): unified workbench of Inbox items,
+ * active Discussions, and Agent tasks across all spaces (default) or the current space.
  *
- * Column order strictly follows human attention priority:
- *   1. Needs You  2. To Review  3. Running  4. Done (collapsed by default)
+ * Column order:
+ *   1. Inbox (capture for later)  2. Needs You  3. To Review  4. Running  5. Done (collapsed)
  */
 export function DeskPage() {
   const { space = '' } = useParams<{ space: string }>();
@@ -60,6 +67,9 @@ export function DeskPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const chrome = useCustomHeader();
+  const [scope, setScope] = useLocalStorage<'all' | 'space'>('orbia:desk-scope', 'all');
+  const [inboxDraft, setInboxDraft] = useState('');
+  const inboxInputRef = useRef<HTMLInputElement>(null);
   const [doneExpanded, setDoneExpanded] = useState(false);
   const [activeGateModal, setActiveGateModal] = useState<{
     gate: ActionGate;
@@ -99,11 +109,41 @@ export function DeskPage() {
     onError: (err) => toast(err instanceof Error ? err.message : 'Failed to resolve decision', 'error'),
   });
 
+  const spacesQuery = useQuery({
+    queryKey: ['spaces'],
+    queryFn: () => (typeof api.listSpaces === 'function' ? api.listSpaces() : Promise.resolve({ spaces: [] })),
+    staleTime: 60_000,
+  });
+  const spaceNameMap = useMemo(
+    () => new Map((spacesQuery.data?.spaces ?? []).map((s) => [s.slug, s.name])),
+    [spacesQuery.data],
+  );
+  const currentSpaceLabel = spaceNameMap.get(space) ?? space;
+
   const deskQuery = useQuery({
-    queryKey: ['assistant', 'conversations', space],
-    queryFn: () => api.listSpaceDeskItems(space),
+    queryKey: scope === 'all' ? ['assistant', 'conversations', 'all'] : ['assistant', 'conversations', space],
+    queryFn: () =>
+      scope === 'all' && typeof api.listAllDeskItems === 'function'
+        ? api.listAllDeskItems()
+        : api.listSpaceDeskItems(space),
     enabled: Boolean(space),
     refetchInterval: 10_000,
+  });
+
+  const createInboxItem = useMutation({
+    mutationFn: (title: string) =>
+      api.createDeskItem({
+        title,
+        space,
+        deskStatus: 'inbox',
+      }),
+    onSuccess: () => {
+      setInboxDraft('');
+      void queryClient.invalidateQueries({ queryKey: ['assistant', 'conversations'] });
+    },
+    onError: (err) => {
+      toast(err instanceof Error ? err.message : 'Failed to add item', 'error');
+    },
   });
 
   const updateStatus = useMutation({
@@ -120,24 +160,35 @@ export function DeskPage() {
 
   const grouped = useMemo(() => {
     const map: Record<DeskStatus, AssistantConversationSummary[]> = {
+      inbox: [],
       needs_you: [],
       to_review: [],
       running: [],
       done: [],
     };
     for (const item of deskQuery.data?.items ?? []) {
+      if (item.kind === 'steward') continue;
+      if (scope === 'space' && item.spaceSlug && item.spaceSlug !== space) continue;
       const status: DeskStatus = item.activeRunId ? 'running' : (item.deskStatus ?? 'needs_you');
       map[status].push(item);
     }
     return map;
-  }, [deskQuery.data]);
+  }, [deskQuery.data, scope, space]);
 
-  const openThread = (conversationId: string) => {
-    navigate(`/s/${encodeURIComponent(space)}/desk/${encodeURIComponent(conversationId)}`);
+  const openThread = (conversationId: string, itemSpace?: string | null) => {
+    const targetSpace = itemSpace || space;
+    navigate(`/s/${encodeURIComponent(targetSpace)}/desk/${encodeURIComponent(conversationId)}`);
   };
 
   const openNewDiscussion = () => {
     navigate(`/s/${encodeURIComponent(space)}/desk/new`);
+  };
+
+  const handleInboxSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = inboxDraft.trim();
+    if (!title || createInboxItem.isPending) return;
+    createInboxItem.mutate(title);
   };
 
   return (
@@ -158,9 +209,34 @@ export function DeskPage() {
             </button>
           )}
           <h1 className="shrink-0 text-[14px] font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">Desk</h1>
-          <span className="hidden truncate text-xs text-neutral-400 sm:inline dark:text-neutral-500">
-            Active discussions and agent work, ordered by what needs you first
-          </span>
+          <div
+            role="group"
+            aria-label="Desk scope"
+            className="inline-flex shrink-0 items-center rounded-lg bg-neutral-100 p-0.5 text-xs dark:bg-white/[0.06]"
+          >
+            <button
+              type="button"
+              onClick={() => setScope('all')}
+              className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                scope === 'all'
+                  ? 'bg-white text-neutral-900 shadow-2xs dark:bg-neutral-800 dark:text-white'
+                  : 'text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200'
+              }`}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              onClick={() => setScope('space')}
+              className={`max-w-[140px] truncate rounded-md px-2.5 py-1 font-medium transition-colors ${
+                scope === 'space'
+                  ? 'bg-white text-neutral-900 shadow-2xs dark:bg-neutral-800 dark:text-white'
+                  : 'text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200'
+              }`}
+            >
+              {currentSpaceLabel}
+            </button>
+          </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <button
@@ -193,6 +269,23 @@ export function DeskPage() {
                     <span className="text-[11px] font-medium text-neutral-400">{items.length}</span>
                   </div>
 
+                  {col.key === 'inbox' && (
+                    <form onSubmit={handleInboxSubmit} className="mb-2.5">
+                      <div className="flex items-center gap-1.5 rounded-lg border border-neutral-200/90 bg-white px-2.5 py-1.5 focus-within:border-neutral-400 dark:border-white/10 dark:bg-neutral-900 dark:focus-within:border-white/30">
+                        <Plus className="h-3.5 w-3.5 shrink-0 text-neutral-400" />
+                        <input
+                          ref={inboxInputRef}
+                          type="text"
+                          value={inboxDraft}
+                          onChange={(e) => setInboxDraft(e.target.value)}
+                          placeholder={`Add to ${currentSpaceLabel}…`}
+                          disabled={createInboxItem.isPending}
+                          className="min-w-0 flex-1 bg-transparent text-xs text-neutral-900 outline-none placeholder:text-neutral-400 dark:text-neutral-100"
+                        />
+                      </div>
+                    </form>
+                  )}
+
                   {items.length === 0 ? (
                     <div className="px-2 py-6 text-center text-xs text-neutral-400 dark:text-neutral-500">
                       {col.emptyText}
@@ -214,7 +307,7 @@ export function DeskPage() {
                               sourceKind: item.kind ?? 'discussion',
                             });
                           } else {
-                            openThread(item.conversationId);
+                            openThread(item.conversationId, item.spaceSlug);
                           }
                         };
                         return (
@@ -252,14 +345,23 @@ export function DeskPage() {
                                 </span>
                               </div>
                             ) : (
-                              <span className="inline-flex items-center gap-1 font-medium text-neutral-500 dark:text-neutral-400">
-                                {item.kind === 'session' ? (
-                                  <Zap className="h-3 w-3 text-emerald-600" />
-                                ) : (
-                                  <MessageSquare className="h-3 w-3 text-blue-600" />
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <span className="inline-flex shrink-0 items-center gap-1 font-medium text-neutral-500 dark:text-neutral-400">
+                                  {col.key === 'inbox' ? (
+                                    <Inbox className="h-3 w-3 text-neutral-400" />
+                                  ) : item.kind === 'session' ? (
+                                    <Zap className="h-3 w-3 text-emerald-600" />
+                                  ) : (
+                                    <MessageSquare className="h-3 w-3 text-blue-600" />
+                                  )}
+                                  {col.key === 'inbox' ? 'Inbox' : item.kind === 'session' ? 'Task' : 'Discussion'}
+                                </span>
+                                {scope === 'all' && item.spaceSlug && (
+                                  <span className="truncate rounded bg-neutral-100 px-1.5 py-px text-[10.5px] font-medium text-neutral-500 dark:bg-white/[0.07] dark:text-neutral-400">
+                                    {spaceNameMap.get(item.spaceSlug) ?? item.spaceSlug}
+                                  </span>
                                 )}
-                                {item.kind === 'session' ? 'Task' : 'Discussion'}
-                              </span>
+                              </div>
                             )}
                             <span className="shrink-0">{formatRelative(item.updatedAt)}</span>
                           </div>
@@ -342,13 +444,13 @@ export function DeskPage() {
                     {grouped.done.map((item) => (
                       <div
                         key={item.conversationId}
-                        onClick={() => openThread(item.conversationId)}
+                        onClick={() => openThread(item.conversationId, item.spaceSlug)}
                         role="button"
                         tabIndex={0}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
-                            openThread(item.conversationId);
+                            openThread(item.conversationId, item.spaceSlug);
                           }
                         }}
                         className="cursor-pointer rounded-lg border border-neutral-200/70 bg-white/75 p-2.5 opacity-80 transition-opacity hover:opacity-100 dark:border-white/10 dark:bg-neutral-900/70"

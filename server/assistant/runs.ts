@@ -44,6 +44,7 @@ import { conflict } from '../errors.js';
 import type { PoolClient } from 'pg';
 import { getPool, query, queryOne, withTransaction } from '../db/pool.js';
 import * as assistantStore from './store.js';
+import { consumeAsyncCallbackPending } from '../mcpServers/client.js';
 import { resolveAgentTurn } from '../agents/store.js';
 import type { AssistantConversationRow } from './store.js';
 import { AssistantRunCancelledError } from './cursorRuntime.js';
@@ -829,7 +830,8 @@ async function finishDone(run: RunState, replyText: string): Promise<void> {
     if (mentionedIds.length > 0) {
       await assistantStore.mergeConversationContext(run.conversationId, { linkedPageIds: mentionedIds }).catch(() => {});
     }
-    await assistantStore.setConversationDeskStatus(run.conversationId, 'needs_you').catch(() => {});
+    const nextStatus = consumeAsyncCallbackPending(run.id) ? 'running' : 'needs_you';
+    await assistantStore.setConversationDeskStatus(run.conversationId, nextStatus).catch(() => {});
   }
   run.status = 'done';
   run.text = replyText;
@@ -859,6 +861,7 @@ async function finishCancelled(run: RunState): Promise<void> {
     else throw err instanceof RunSettledElsewhere ? new Error(RELEASED_MESSAGE) : err;
   }
   run.messageId = messageId;
+  consumeAsyncCallbackPending(run.id);
   if (!run.isPublic) {
     await assistantStore.setConversationDeskStatus(run.conversationId, 'needs_you').catch(() => {});
   }
@@ -880,6 +883,7 @@ async function finishError(run: RunState, err: unknown): Promise<void> {
   run.error = message;
   run.finishedAt = new Date().toISOString();
   logTimingSummary(run, timing, 'error');
+  consumeAsyncCallbackPending(run.id);
   if (!run.isPublic) {
     await assistantStore.setConversationDeskStatus(run.conversationId, 'needs_you').catch(() => {});
   }

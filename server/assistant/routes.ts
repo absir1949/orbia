@@ -335,6 +335,16 @@ export async function streamRunEvents(
     return;
   }
 
+  // External runtime runs (`ext-async-...` / `ext-sync-...` / `ext-err-...`) do
+  // not live in `ai_runs`; their results arrive asynchronously via
+  // `/api/agents/external/callback` and are observed through conversation polling.
+  if (runId.startsWith('ext-')) {
+    reply.hijack();
+    reply.raw.writeHead(200, ndjsonHeaders);
+    reply.raw.end();
+    return;
+  }
+
   // Not in memory: either it finished long enough ago to be evicted, or it
   // was lost across a restart (runs.recoverAfterRestart turned it into
   // 'error') — either way ai_runs still has its terminal state.
@@ -864,7 +874,7 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
     const created = await assistantStore.insertConversation({
       userId: user.id,
       title: body.title,
-      cursorAgentId: '',
+      cursorAgentId: `task-${randomUUID()}`,
       model: 'auto',
       spaceSlug: body.space,
       kind: 'discussion',

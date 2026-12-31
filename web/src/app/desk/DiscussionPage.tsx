@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type {
   AssistantMessage,
+  DeliveryLink,
   DeskAdvisor,
   DeskStatus,
   TreeNode,
@@ -119,6 +120,8 @@ export function DiscussionPage() {
   const [leftRailCollapsed, setLeftRailCollapsed] = useLocalStorage('orbia:discussion-left-collapsed', false);
   const [rightRailCollapsed, setRightRailCollapsed] = useLocalStorage('orbia:discussion-right-collapsed', false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [addLinkOpen, setAddLinkOpen] = useState(false);
+  const [newLinkInput, setNewLinkInput] = useState('');
   const [showDoneInRail, setShowDoneInRail] = useState(false);
   const [pendingUserMessage, setPendingUserMessage] = useState<string | null>(null);
   const [localLinkedIds, setLocalLinkedIds] = useState<string[]>(() => (isNew && initialDocId ? [initialDocId] : []));
@@ -185,8 +188,10 @@ export function DiscussionPage() {
     return [...new Set([...serverIds, ...mentionedIds, ...localLinkedIds])];
   }, [chatQuery.data?.linkedPageIds, chatQuery.data?.messages, isNew, localLinkedIds]);
 
+  const deliveryLinks = useMemo(() => chatQuery.data?.deliveryLinks ?? [], [chatQuery.data?.deliveryLinks]);
+
   const updateThread = useMutation({
-    mutationFn: (patch: { deskStatus?: DeskStatus; linkedPageIds?: string[]; title?: string }) => {
+    mutationFn: (patch: { deskStatus?: DeskStatus; linkedPageIds?: string[]; deliveryLinks?: DeliveryLink[]; title?: string }) => {
       if (!conversationId) throw new Error('No conversation yet');
       return api.updateAssistantConversation(conversationId, patch);
     },
@@ -197,6 +202,57 @@ export function DiscussionPage() {
     },
     onError: (err) => toast(err instanceof Error ? err.message : 'Update failed', 'error'),
   });
+
+  const handleAddDeliveryLink = () => {
+    const raw = newLinkInput.trim();
+    if (!raw || !conversationId) return;
+    const nowIso = new Date().toISOString();
+    let link: DeliveryLink | null = null;
+    const prMatch = raw.match(/https?:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/pull\/(\d+)/);
+    const issueMatch = raw.match(/https?:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/issues\/(\d+)/);
+    const shortMatch = raw.match(/^([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#(\d+)$/);
+    if (prMatch) {
+      link = {
+        kind: 'pr',
+        label: `PR #${prMatch[2]}`,
+        url: `https://github.com/${prMatch[1]}/pull/${prMatch[2]}`,
+        refId: `${prMatch[1]}#${prMatch[2]}`,
+        status: 'open',
+        updatedAt: nowIso,
+      };
+    } else if (issueMatch) {
+      link = {
+        kind: 'issue',
+        label: `#${issueMatch[2]}`,
+        url: `https://github.com/${issueMatch[1]}/issues/${issueMatch[2]}`,
+        refId: `${issueMatch[1]}#${issueMatch[2]}`,
+        status: 'open',
+        updatedAt: nowIso,
+      };
+    } else if (shortMatch) {
+      link = {
+        kind: 'issue',
+        label: `#${shortMatch[2]}`,
+        url: `https://github.com/${shortMatch[1]}/issues/${shortMatch[2]}`,
+        refId: `${shortMatch[1]}#${shortMatch[2]}`,
+        status: 'open',
+        updatedAt: nowIso,
+      };
+    } else {
+      toast('Paste a GitHub Issue/PR URL or owner/repo#123', 'error');
+      return;
+    }
+    const next = [...deliveryLinks.filter((l) => !(l.kind === link!.kind && (l.refId || l.url) === (link!.refId || link!.url))), link];
+    updateThread.mutate({ deliveryLinks: next });
+    setNewLinkInput('');
+    setAddLinkOpen(false);
+  };
+
+  const handleRemoveDeliveryLink = (idx: number) => {
+    if (!conversationId) return;
+    const next = deliveryLinks.filter((_, i) => i !== idx);
+    updateThread.mutate({ deliveryLinks: next });
+  };
 
   const resolveGate = useMutation({
     mutationFn: ({ gateId, actionId, note }: { gateId: string; actionId: string; note: string }) =>
@@ -990,6 +1046,112 @@ export function DiscussionPage() {
                       </div>
                     );
                   })
+                )}
+              </div>
+
+              {/* Delivery Links (GitHub Issues, PRs, Lody sessions) */}
+              <div className="mt-3 border-t border-neutral-200/70 pt-3 dark:border-white/10">
+                <div className="mb-2 flex items-center justify-between px-1">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+                    Delivery ({deliveryLinks.length})
+                  </span>
+                  {conversationId && (
+                    <button
+                      type="button"
+                      onClick={() => setAddLinkOpen((o) => !o)}
+                      className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-medium text-neutral-600 hover:bg-neutral-200/60 hover:text-neutral-900 dark:text-neutral-300 dark:hover:bg-white/10"
+                    >
+                      <Plus className="h-3 w-3" />
+                      Link
+                    </button>
+                  )}
+                </div>
+
+                {addLinkOpen && (
+                  <div className="mb-2 flex gap-1">
+                    <input
+                      value={newLinkInput}
+                      onChange={(e) => setNewLinkInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddDeliveryLink();
+                        } else if (e.key === 'Escape') {
+                          setAddLinkOpen(false);
+                        }
+                      }}
+                      placeholder="GitHub Issue/PR URL or owner/repo#123"
+                      className="min-w-0 flex-1 rounded-md border border-neutral-200 bg-white px-2 py-1 text-[11px] outline-none focus:border-neutral-400 dark:border-white/15 dark:bg-neutral-900"
+                    />
+                  </div>
+                )}
+
+                {deliveryLinks.length === 0 ? (
+                  <p className="px-1 py-1 text-[11px] leading-relaxed text-neutral-400">
+                    GitHub Issues, PRs, and Lody sessions linked to this task appear here automatically.
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {deliveryLinks.map((link, idx) => {
+                      const dotClass =
+                        link.kind === 'pr'
+                          ? link.status === 'merged'
+                            ? 'bg-purple-500'
+                            : 'bg-violet-500'
+                          : link.kind === 'issue'
+                            ? link.status === 'closed'
+                              ? 'bg-neutral-400'
+                              : 'bg-emerald-500'
+                            : link.status === 'running'
+                              ? 'animate-pulse bg-blue-500'
+                              : 'bg-sky-400';
+                      const statusLabel = link.status ?? (link.kind === 'lody_session' ? 'done' : 'open');
+                      return (
+                        <div
+                          key={`${link.kind}-${link.refId || link.label}-${idx}`}
+                          className="group flex items-center justify-between gap-1.5 rounded-lg border border-neutral-200/80 bg-white px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-neutral-900"
+                        >
+                          {link.url ? (
+                            <a
+                              href={link.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title={link.refId || link.url}
+                              className="flex min-w-0 flex-1 items-center gap-1.5 text-neutral-800 hover:text-blue-600 dark:text-neutral-100 dark:hover:text-blue-400"
+                            >
+                              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+                              <span className="truncate font-mono text-[11.5px] font-medium">{link.label}</span>
+                              <ExternalLink className="h-3 w-3 shrink-0 text-neutral-400" />
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (link.refId) {
+                                  void navigator.clipboard?.writeText(link.refId);
+                                  toast(`Copied session ID ${link.refId.slice(0, 8)}`, 'info');
+                                }
+                              }}
+                              title={link.refId ? `Click to copy session ID: ${link.refId}` : link.label}
+                              className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-neutral-800 hover:text-blue-600 dark:text-neutral-100 dark:hover:text-blue-400"
+                            >
+                              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+                              <span className="truncate font-mono text-[11.5px] font-medium">{link.label}</span>
+                              <span className="ml-auto text-[10px] text-neutral-400">{statusLabel}</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDeliveryLink(idx)}
+                            title="Remove link"
+                            className="rounded p-0.5 text-neutral-400 opacity-0 hover:bg-neutral-100 hover:text-neutral-700 group-hover:opacity-100 dark:hover:bg-white/10"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
             </div>

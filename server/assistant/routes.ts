@@ -51,6 +51,7 @@ import { parseBody, queryString } from '../validate.js';
 import { hasSecretConfigured } from '../secretCrypto.js';
 import { recordAudit } from '../audit.js';
 import * as assistantStore from './store.js';
+import { extractDeliveryLinksFromText } from './deliveryLinks.js';
 import type { AssistantConversationRow, AssistantMessageRow, AssistantSettingsRow } from './store.js';
 import { getAgent, listAgents } from '../agents/store.js';
 import { dispatchExternalAgentTurn } from '../agents/externalRuntime.js';
@@ -203,6 +204,12 @@ async function resolveConversationForMessage(
       spaceSlug: navigation.space,
       linkedPageIds: initialLinked,
     });
+  }
+  if (!isSteward) {
+    const msgLinks = extractDeliveryLinksFromText(input.message);
+    if (msgLinks.length > 0) {
+      await assistantStore.mergeConversationDeliveryLinks(conversation.id, msgLinks).catch(() => undefined);
+    }
   }
   return conversation;
 }
@@ -675,6 +682,7 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
       kind: conversation?.kind ?? 'discussion',
       deskStatus: conversation?.deskStatus ?? 'needs_you',
       linkedPageIds: conversation?.linkedPageIds ?? [],
+      deliveryLinks: conversation?.deliveryLinks ?? [],
       routeModel: plan && plan.provider !== 'cursor' ? plan.modelId : null,
       endpointHost: plan?.provider === 'openai' ? (plan.endpointHost ?? null) : null,
       messages: messages.map((m) => (m.role === 'assistant' ? { ...serializeMessage(m), feedback: ratings.get(m.id) ?? null } : serializeMessage(m))),
@@ -856,6 +864,7 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
         kind: conversation.kind,
         deskStatus: activeRunId ? 'running' : conversation.deskStatus,
         linkedPageIds: conversation.linkedPageIds,
+        deliveryLinks: conversation.deliveryLinks,
         createdAt: conversation.createdAt.toISOString(),
         updatedAt: conversation.updatedAt.toISOString(),
         activeRunId,
@@ -880,6 +889,7 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
       kind: 'discussion',
       deskStatus: body.deskStatus,
       linkedPageIds: body.linkedPageIds ?? [],
+      deliveryLinks: body.deliveryLinks ?? [],
     });
     reply.status(201);
     return {
@@ -890,6 +900,7 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
       kind: created.kind,
       deskStatus: created.deskStatus,
       linkedPageIds: created.linkedPageIds,
+      deliveryLinks: created.deliveryLinks,
       createdAt: created.createdAt.toISOString(),
       updatedAt: created.updatedAt.toISOString(),
       activeRunId: null,
@@ -915,6 +926,7 @@ export function registerAssistantRoutes(app: FastifyInstance): void {
       kind: updated.kind,
       deskStatus: activeRunId ? 'running' : updated.deskStatus,
       linkedPageIds: updated.linkedPageIds,
+      deliveryLinks: updated.deliveryLinks,
       createdAt: updated.createdAt.toISOString(),
       updatedAt: updated.updatedAt.toISOString(),
       activeRunId,

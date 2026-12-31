@@ -14,9 +14,12 @@ import type { PoolClient } from 'pg';
 import type {
   ActionGate,
   ActionGateButton,
+  DeliveryLink,
   DeskStatus,
   WorkThreadKind,
 } from '../../shared/contracts.js';
+import { deliveryLinkSchema } from '../../shared/contracts.js';
+import { mergeDeliveryLinks } from './deliveryLinks.js';
 import { decryptSecret, encryptSecret, hasSecretConfigured } from '../secretCrypto.js';
 import { normalizeAssistantModelPreference } from './models.js';
 import { notifyActionGateCreated } from '../agents/notify.js';
@@ -109,6 +112,7 @@ export interface AssistantConversationRow {
   kind: WorkThreadKind;
   deskStatus: DeskStatus;
   linkedPageIds: string[];
+  deliveryLinks: DeliveryLink[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -123,6 +127,7 @@ interface RawConversationRow {
   kind?: string | null;
   desk_status?: string | null;
   linked_page_ids?: string[] | null;
+  delivery_links?: unknown;
   created_at: Date;
   updated_at: Date;
 }
@@ -137,6 +142,16 @@ function normalizeDeskStatus(raw: string | null | undefined): DeskStatus {
   return 'needs_you';
 }
 
+function normalizeDeliveryLinks(raw: unknown): DeliveryLink[] {
+  if (!Array.isArray(raw)) return [];
+  const out: DeliveryLink[] = [];
+  for (const item of raw) {
+    const parsed = deliveryLinkSchema.safeParse(item);
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
+}
+
 function toConversationRow(row: RawConversationRow): AssistantConversationRow {
   return {
     id: row.id,
@@ -148,6 +163,7 @@ function toConversationRow(row: RawConversationRow): AssistantConversationRow {
     kind: normalizeKind(row.kind),
     deskStatus: normalizeDeskStatus(row.desk_status),
     linkedPageIds: Array.isArray(row.linked_page_ids) ? row.linked_page_ids : [],
+    deliveryLinks: normalizeDeliveryLinks(row.delivery_links),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -162,10 +178,11 @@ export async function insertConversation(input: {
   kind?: WorkThreadKind;
   deskStatus?: DeskStatus;
   linkedPageIds?: string[];
+  deliveryLinks?: DeliveryLink[];
 }): Promise<AssistantConversationRow> {
   const row = await queryOne<RawConversationRow>(
-    `INSERT INTO ai_conversations (id, user_id, title, cursor_agent_id, model, space_slug, kind, desk_status, linked_page_ids)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+    `INSERT INTO ai_conversations (id, user_id, title, cursor_agent_id, model, space_slug, kind, desk_status, linked_page_ids, delivery_links)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb) RETURNING *`,
     [
       randomUUID(),
       input.userId,
@@ -176,6 +193,7 @@ export async function insertConversation(input: {
       input.kind ?? 'discussion',
       input.deskStatus ?? 'needs_you',
       input.linkedPageIds ?? [],
+      JSON.stringify(input.deliveryLinks ?? []),
     ],
   );
   return toConversationRow(row!);
@@ -263,7 +281,7 @@ export async function listConversations(
 export async function updateConversation(
   id: string,
   userId: string,
-  patch: { title?: string; deskStatus?: DeskStatus; linkedPageIds?: string[] },
+  patch: { title?: string; deskStatus?: DeskStatus; linkedPageIds?: string[]; deliveryLinks?: DeliveryLink[] },
 ): Promise<AssistantConversationRow | null> {
   const sets: string[] = [];
   const params: unknown[] = [id, userId];
@@ -280,6 +298,10 @@ export async function updateConversation(
     sets.push(`linked_page_ids = $${idx++}`);
     params.push([...new Set(patch.linkedPageIds)]);
   }
+  if (patch.deliveryLinks !== undefined) {
+    sets.push(`delivery_links = $${idx++}::jsonb`);
+    params.push(JSON.stringify(patch.deliveryLinks.slice(0, 30)));
+  }
   if (sets.length === 0) return findConversation(id, userId);
   sets.push('updated_at = now()');
   const row = await queryOne<RawConversationRow>(
@@ -287,6 +309,24 @@ export async function updateConversation(
     params,
   );
   return row ? toConversationRow(row) : null;
+}
+
+export async function mergeConversationDeliveryLinks(
+  id: string,
+  incoming: DeliveryLink[],
+  transform?: (links: DeliveryLink[]) => DeliveryLink[],
+): Promise<{ previous: DeliveryLink[]; merged: DeliveryLink[] }> {
+  const current = await queryOne<RawConversationRow>('SELECT delivery_links FROM ai_conversations WHERE id = $1', [id]);
+  const previous = current ? normalizeDeliveryLinks(current.delivery_links) : [];
+  let merged = mergeDeliveryLinks(previous, incoming);
+  if (transform) merged = transform(merged);
+  if (current) {
+    await query('UPDATE ai_conversations SET delivery_links = $2::jsonb, updated_at = now() WHERE id = $1', [
+      id,
+      JSON.stringify(merged),
+    ]);
+  }
+  return { previous, merged };
 }
 
 export async function setConversationDeskStatus(id: string, deskStatus: DeskStatus): Promise<void> {

@@ -7,6 +7,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { McpDiscoveredTool, McpServerTestResult } from '../../shared/contracts.js';
 import { issueCallbackToken } from '../agents/externalRuntime.js';
+import { extractDeliveryLinksFromMcpOutput } from '../assistant/deliveryLinks.js';
+import * as assistantStore from '../assistant/store.js';
 import type { StoredMcpServer } from './store.js';
 
 const CONNECT_TIMEOUT_MS = 4_000;
@@ -151,6 +153,12 @@ export async function connectExternalMcpTools(
                   .join('\n')
                   .trim();
                 if (callbackContext && text && !result.isError) {
+                  const extracted = extractDeliveryLinksFromMcpOutput(srv.slug, text);
+                  if (extracted.length > 0) {
+                    await assistantStore
+                      .mergeConversationDeliveryLinks(callbackContext.conversationId, extracted)
+                      .catch(() => undefined);
+                  }
                   try {
                     const parsed = JSON.parse(text) as { callbackScheduled?: unknown };
                     if (parsed && parsed.callbackScheduled === true) {

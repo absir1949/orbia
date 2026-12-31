@@ -44,6 +44,7 @@ import { conflict } from '../errors.js';
 import type { PoolClient } from 'pg';
 import { getPool, query, queryOne, withTransaction } from '../db/pool.js';
 import * as assistantStore from './store.js';
+import { extractDeliveryLinksFromText } from './deliveryLinks.js';
 import { consumeAsyncCallbackPending } from '../mcpServers/client.js';
 import { resolveAgentTurn } from '../agents/store.js';
 import type { AssistantConversationRow } from './store.js';
@@ -829,6 +830,10 @@ async function finishDone(run: RunState, replyText: string): Promise<void> {
     const mentionedIds = extractMentionedPageIds(replyText);
     if (mentionedIds.length > 0) {
       await assistantStore.mergeConversationContext(run.conversationId, { linkedPageIds: mentionedIds }).catch(() => {});
+    }
+    const extractedLinks = extractDeliveryLinksFromText(replyText);
+    if (extractedLinks.length > 0) {
+      await assistantStore.mergeConversationDeliveryLinks(run.conversationId, extractedLinks).catch(() => {});
     }
     const nextStatus = consumeAsyncCallbackPending(run.id) ? 'running' : 'needs_you';
     await assistantStore.setConversationDeskStatus(run.conversationId, nextStatus).catch(() => {});

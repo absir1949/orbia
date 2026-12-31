@@ -34,6 +34,8 @@ import { listAssistantSkillNames, readAssistantSkill } from './workspace.js';
 import type { ToolTiming } from './runTiming.js';
 import * as assistantStore from './store.js';
 import { appendAgentMemory, listAgents } from '../agents/store.js';
+import { listEnabledMcpServers } from '../mcpServers/store.js';
+import { connectExternalMcpTools } from '../mcpServers/client.js';
 import { requireAssistantSpaceAccess } from './access.js';
 
 const MAX_TOOL_RESPONSE_CHARS = 120_000;
@@ -486,6 +488,26 @@ export async function buildAssistantTools(user: User, runMode: AssistantRunMode,
     };
   }
 
+  // Dynamically attach tools from instance-admin configured external MCP servers (agent mode only, never on public sites).
+  let closeExternalMcp: () => Promise<void> = async () => undefined;
+  if (runMode === 'agent' && publicSpace === undefined && !isSystemUser(user)) {
+    const enabledServers = await listEnabledMcpServers();
+    if (enabledServers.length > 0) {
+      const callbackBaseUrl = (process.env.PUBLIC_URL || `http://127.0.0.1:${process.env.PORT || '4870'}`).replace(/\/+$/, '');
+      const ext = await connectExternalMcpTools(enabledServers, {
+        runId: context.runId,
+        conversationId: context.conversationId,
+        userId: user.id,
+        space: context.space,
+        callbackBaseUrl,
+      });
+      closeExternalMcp = ext.close;
+      for (const [name, tool] of Object.entries(ext.tools)) {
+        if (!(name in tools)) tools[name] = tool;
+      }
+    }
+  }
+
   const onToolFinished = context.onToolFinished;
   if (onToolFinished) {
     for (const [name, tool] of Object.entries(tools)) {
@@ -514,8 +536,11 @@ export async function buildAssistantTools(user: User, runMode: AssistantRunMode,
   return {
     tools,
     close: async () => {
-      await client.close().catch(() => undefined);
-      await server.close().catch(() => undefined);
+      await Promise.all([
+        closeExternalMcp().catch(() => undefined),
+        client.close().catch(() => undefined),
+        server.close().catch(() => undefined),
+      ]);
     },
   };
 }

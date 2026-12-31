@@ -35,6 +35,7 @@ import { registerScimAdminRoutes } from './scim/routes.js';
 import { registerArtifactRoutes } from './artifact/routes.js';
 import { registerJournalRoutes } from './journal/routes.js';
 import { registerAgentRoutes } from './agents/routes.js';
+import { registerMcpServerRoutes } from './mcpServers/routes.js';
 
 export function registerProtectedRoutes(protectedScope: FastifyInstance): void {
   protectedScope.addHook('onRequest', session.requireSession);
@@ -89,4 +90,6 @@ export function registerProtectedRoutes(protectedScope: FastifyInstance): void {
   registerJournalRoutes(protectedScope);
   // Unified file-first Agents (`data/vault/agents/<id>/`).
   registerAgentRoutes(protectedScope);
+  // External MCP servers (instance admin, cookie-only) + Team Skills listing.
+  registerMcpServerRoutes(protectedScope);
 }

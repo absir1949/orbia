@@ -54,6 +54,7 @@ export function buildAssistantPromptParts(workspace: PromptWorkspace, runMode: A
     '- `folio-forms` — forms and the table their answers go to (before create_form/update_form);',
     '- `folio-bases` — bases, saved queries over pages: YAML syntax and an example (before save_base);',
     '- `folio-artifacts` — interactive pages: dashboards, calculators, filterable reports (before publish_artifact).',
+    'Team skills (pages tagged `skill`) are available via `list_skills` and `get_skill`: check them when a task matches a custom workflow or external MCP integration (`mcp_*` tools).',
     'Simple read-only questions need no skills — call the tool straight away.',
     '',
     `Mode of this run: ${runMode === 'ask' ? 'ASK — read only, no changes in Folio' : 'AGENT — changes are allowed only when the user asks for them directly'}.`,

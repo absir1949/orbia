@@ -752,6 +752,23 @@ export function DiscussionPage() {
                   )}
                 </article>
               )}
+
+              {currentStatus === 'running' && !isThisRunActive && (
+                <article className="mb-10" data-testid="external-agent-running">
+                  <div className="mb-1.5 flex items-center gap-2">
+                    <span
+                      className="inline-block h-2 w-2 animate-pulse rounded-full"
+                      style={{ backgroundColor: selectedAdvisor.color || '#2563eb' }}
+                    />
+                    <span className="text-[13px] font-semibold text-neutral-900 dark:text-neutral-100">
+                      Working in {selectedAdvisor.name}…
+                    </span>
+                  </div>
+                  <p className="text-[12.5px] text-neutral-500 dark:text-neutral-400">
+                    Running asynchronously via external agent. The reply will appear here automatically.
+                  </p>
+                </article>
+              )}
             </div>
           </div>
 

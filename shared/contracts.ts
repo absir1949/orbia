@@ -4189,3 +4189,71 @@ export const moveJournalNodeBodySchema = z.object({
   beforeNodeId: z.string().uuid().nullable().optional(),
 });
 export type MoveJournalNodeBody = z.infer<typeof moveJournalNodeBodySchema>;
+
+// ---------- external MCP servers & team skills ----------
+
+export const MCP_SERVER_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+
+export interface McpServerSummary {
+  id: string;
+  slug: string;
+  name: string;
+  url: string;
+  hasAuthHeader: boolean;
+  description: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface McpServersListResponse {
+  items: McpServerSummary[];
+}
+
+export const createMcpServerBodySchema = z.object({
+  slug: z.string().trim().regex(MCP_SERVER_SLUG_RE, 'slug must be lowercase letters, digits, hyphens, or underscores').optional(),
+  name: z.string().trim().min(1).max(80),
+  url: z.string().trim().url().max(2000),
+  authHeader: z.string().max(2000).nullable().optional(),
+  description: z.string().max(500).optional(),
+  enabled: z.boolean().optional(),
+});
+export type CreateMcpServerBody = z.infer<typeof createMcpServerBodySchema>;
+
+export const updateMcpServerBodySchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  url: z.string().trim().url().max(2000).optional(),
+  authHeader: z.string().max(2000).nullable().optional(),
+  description: z.string().max(500).optional(),
+  enabled: z.boolean().optional(),
+});
+export type UpdateMcpServerBody = z.infer<typeof updateMcpServerBodySchema>;
+
+export const testMcpServerBodySchema = z.object({
+  url: z.string().trim().url().max(2000),
+  authHeader: z.string().max(2000).nullable().optional(),
+});
+export type TestMcpServerBody = z.infer<typeof testMcpServerBodySchema>;
+
+export interface McpDiscoveredTool {
+  name: string;
+  description: string;
+}
+
+export interface McpServerTestResult {
+  ok: boolean;
+  tools: McpDiscoveredTool[];
+  error?: string;
+}
+
+export interface TeamSkillItem {
+  id: string;
+  name: string;
+  description: string;
+  space: string;
+  updatedAt: string;
+}
+
+export interface TeamSkillsListResponse {
+  items: TeamSkillItem[];
+}

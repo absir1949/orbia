@@ -29,11 +29,18 @@ import type {
   EnsureJournalBody,
   EnsureJournalResponse,
   CreateJournalNodeBody,
+  CreateMcpServerBody,
   JournalListResponse,
   JournalNode,
   JournalStreamResponse,
+  McpServerSummary,
+  McpServerTestResult,
+  McpServersListResponse,
   MoveJournalNodeBody,
+  TeamSkillsListResponse,
+  TestMcpServerBody,
   UpdateJournalNodeBody,
+  UpdateMcpServerBody,
   ResolveActionGateBody,
   RunAgentRoutineResponse,
   UpdateAgentBody,
@@ -1890,4 +1897,39 @@ export const api = {
     request<{ deleted: true }>(`/api/journal/nodes/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+
+  // ---------- external MCP servers & team skills ----------
+
+  listMcpServers: () => request<McpServersListResponse>('/api/admin/mcp-servers'),
+
+  createMcpServer: (body: CreateMcpServerBody) =>
+    request<McpServerSummary>('/api/admin/mcp-servers', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  updateMcpServer: (id: string, body: UpdateMcpServerBody) =>
+    request<McpServerSummary>(`/api/admin/mcp-servers/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  deleteMcpServer: (id: string) =>
+    request<void>(`/api/admin/mcp-servers/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  testMcpServer: (body: TestMcpServerBody) =>
+    request<McpServerTestResult>('/api/admin/mcp-servers/test', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  testMcpServerById: (id: string) =>
+    request<McpServerTestResult>(`/api/admin/mcp-servers/${encodeURIComponent(id)}/test`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+
+  listTeamSkills: () => request<TeamSkillsListResponse>('/api/skills'),
 };

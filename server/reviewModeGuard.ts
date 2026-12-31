@@ -122,6 +122,12 @@ export const REVIEW_EXEMPT_ROUTES: ReadonlyMap<string, ReviewExemptReason> = new
     'POST /api/access-requests/:id/decision',
     'DELETE /api/me/chat-links/:id',
     'DELETE /api/admin/integrations/chat/links/:id',
+    // mcpServers/routes.ts
+    'POST /api/admin/mcp-servers',
+    'PATCH /api/admin/mcp-servers/:id',
+    'DELETE /api/admin/mcp-servers/:id',
+    'POST /api/admin/mcp-servers/test',
+    'POST /api/admin/mcp-servers/:id/test',
     // assistant/routes.ts
     'PUT /api/assistant/settings/model',
     'POST /api/assistant/settings/check',

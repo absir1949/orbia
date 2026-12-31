@@ -373,6 +373,13 @@ export function AssistantRunProvider({ children }: { children: ReactNode }) {
   const start = useCallback(
     async (body: SendAssistantMessageBody): Promise<StartAssistantRunResponse> => {
       const res = await api.startAssistantRun(body);
+      // External runtime agents (e.g. Lody bridge) execute asynchronously via
+      // Dispatch + Callback and are not tracked in `ai_runs` SSE streams.
+      if (res.runId.startsWith('ext-')) {
+        setRunError(null);
+        refreshAfterRun();
+        return res;
+      }
       const run: AssistantRunInfo = {
         runId: res.runId,
         conversationId: res.conversationId,

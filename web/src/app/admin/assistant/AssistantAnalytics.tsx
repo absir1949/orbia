@@ -8,13 +8,15 @@ import { Tabs } from '../../ui/Tabs';
 import { SharedKeyPanel } from '../../assistant/SharedKeyPanel';
 import { ConversationsTab } from './ConversationsTab';
 import { ConversationView } from './ConversationView';
+import { McpServersTab } from './McpServersTab';
+import { SkillsTab } from './SkillsTab';
 import { UnansweredTab } from './UnansweredTab';
 import { useAssistantAccess } from './useAssistantAccess';
 import { EMPTY_FILTERS, type AnalyticsFilters } from './logic';
 import '../../i18n/register';
 
-type TabKey = 'conversations' | 'unanswered' | 'key';
-const TAB_KEYS: TabKey[] = ['conversations', 'unanswered', 'key'];
+type TabKey = 'conversations' | 'unanswered' | 'key' | 'mcp' | 'skills';
+const TAB_KEYS: TabKey[] = ['conversations', 'unanswered', 'key', 'mcp', 'skills'];
 
 /**
  * `/admin/assistant` — analytics of the AI assistant: every conversation with
@@ -65,8 +67,9 @@ function AssistantAnalyticsContent({ spaces }: { spaces: string[] | null }) {
   const [unansweredFilters, setUnansweredFilters] = useState<AnalyticsFilters>(EMPTY_FILTERS);
 
   const rawTab = searchParams.get('tab');
-  // `?tab=key` is honoured for an instance admin only; anyone else falls back to the first tab.
-  const tab: TabKey = TAB_KEYS.includes(rawTab as TabKey) && (rawTab !== 'key' || instanceAdmin) ? (rawTab as TabKey) : 'conversations';
+  // `?tab=key` and `?tab=mcp` are honoured for an instance admin only; anyone else falls back to the first tab.
+  const adminOnly = rawTab === 'key' || rawTab === 'mcp';
+  const tab: TabKey = TAB_KEYS.includes(rawTab as TabKey) && (!adminOnly || instanceAdmin) ? (rawTab as TabKey) : 'conversations';
   const conversationId = searchParams.get('conversation');
 
   function selectTab(key: string) {
@@ -113,6 +116,8 @@ function AssistantAnalyticsContent({ spaces }: { spaces: string[] | null }) {
                 { key: 'conversations', label: t('assistantAdmin.tabs.conversations') },
                 { key: 'unanswered', label: t('assistantAdmin.tabs.unanswered') },
                 ...(instanceAdmin ? [{ key: 'key', label: t('assistantAdmin.tabs.key') }] : []),
+                ...(instanceAdmin ? [{ key: 'mcp', label: 'MCP Servers' }] : []),
+                { key: 'skills', label: 'Skills' },
               ]}
             />
             {tab === 'conversations' && (
@@ -127,6 +132,8 @@ function AssistantAnalyticsContent({ spaces }: { spaces: string[] | null }) {
                 <SharedKeyPanel scope="instance" />
               </section>
             )}
+            {tab === 'mcp' && instanceAdmin && <McpServersTab />}
+            {tab === 'skills' && <SkillsTab />}
           </>
         )}
       </main>

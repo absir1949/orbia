@@ -2963,11 +2963,28 @@ export interface DeskAdvisorsResponse {
   items: DeskAdvisor[];
 }
 
+export const deliveryLinkKindSchema = z.enum(['issue', 'pr', 'lody_session']);
+export type DeliveryLinkKind = z.infer<typeof deliveryLinkKindSchema>;
+
+export const deliveryLinkStatusSchema = z.enum(['open', 'running', 'merged', 'closed', 'done']);
+export type DeliveryLinkStatus = z.infer<typeof deliveryLinkStatusSchema>;
+
+export const deliveryLinkSchema = z.object({
+  kind: deliveryLinkKindSchema,
+  label: z.string().trim().min(1).max(120),
+  url: z.string().trim().max(2000).nullable().optional(),
+  refId: z.string().trim().max(200).nullable().optional(),
+  status: deliveryLinkStatusSchema.optional(),
+  updatedAt: z.string().trim().max(64).optional(),
+});
+export type DeliveryLink = z.infer<typeof deliveryLinkSchema>;
+
 export const createDeskItemBodySchema = z.object({
   title: z.string().trim().min(1).max(200),
   space: z.string().trim().min(1).max(200),
   deskStatus: z.enum(['inbox', 'needs_you']).default('inbox'),
   linkedPageIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+  deliveryLinks: z.array(deliveryLinkSchema).max(30).optional(),
 });
 export type CreateDeskItemBody = z.infer<typeof createDeskItemBodySchema>;
 
@@ -2975,6 +2992,7 @@ export const updateConversationBodySchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   deskStatus: z.enum(['inbox', 'needs_you', 'to_review', 'running', 'waiting', 'done']).optional(),
   linkedPageIds: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
+  deliveryLinks: z.array(deliveryLinkSchema).max(30).optional(),
 });
 export type UpdateConversationBody = z.infer<typeof updateConversationBodySchema>;
 
@@ -2998,6 +3016,7 @@ export interface AssistantConversation {
   kind?: WorkThreadKind;
   deskStatus?: DeskStatus;
   linkedPageIds?: string[];
+  deliveryLinks?: DeliveryLink[];
   /** The route a run of THIS conversation's model would take (not the model selected in settings); null when nothing resolves. */
   routeModel?: string | null;
   /** `openai` routes only: the host that conversation's runs talk to. */
@@ -3019,6 +3038,7 @@ export interface AssistantConversationSummary {
   kind?: WorkThreadKind;
   deskStatus?: DeskStatus;
   linkedPageIds?: string[];
+  deliveryLinks?: DeliveryLink[];
   createdAt: string;
   updatedAt: string;
   /** The id of the active run in this conversation, if any (05.09.2026). */

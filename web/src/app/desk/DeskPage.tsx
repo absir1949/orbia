@@ -523,6 +523,38 @@ export function DeskPage() {
                               </p>
                             )}
 
+                            {item.deliveryLinks && item.deliveryLinks.length > 0 && (
+                              <div className="mt-2 flex flex-wrap items-center gap-1">
+                                {item.deliveryLinks.slice(0, 3).map((link, idx) => {
+                                  const dotClass =
+                                    link.kind === 'pr'
+                                      ? link.status === 'merged'
+                                        ? 'bg-purple-500'
+                                        : 'bg-violet-500'
+                                      : link.kind === 'issue'
+                                        ? link.status === 'closed'
+                                          ? 'bg-neutral-400'
+                                          : 'bg-emerald-500'
+                                        : link.status === 'running'
+                                          ? 'animate-pulse bg-blue-500'
+                                          : 'bg-sky-400';
+                                  return (
+                                    <span
+                                      key={`${link.kind}-${link.refId || link.label}-${idx}`}
+                                      title={link.refId || link.url || link.label}
+                                      className="inline-flex max-w-[130px] items-center gap-1 truncate rounded-md bg-neutral-100/90 px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-neutral-600 dark:bg-white/[0.06] dark:text-neutral-300"
+                                    >
+                                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+                                      <span className="truncate">{link.label}</span>
+                                    </span>
+                                  );
+                                })}
+                                {item.deliveryLinks.length > 3 && (
+                                  <span className="text-[10px] text-neutral-400">+{item.deliveryLinks.length - 3}</span>
+                                )}
+                              </div>
+                            )}
+
                             <div className="mt-2.5 flex items-center justify-between gap-2 text-[11px] text-neutral-400 dark:text-neutral-500">
                               <div className="flex min-w-0 items-center gap-1.5">
                                 {spaceLabel && (

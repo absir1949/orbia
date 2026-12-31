@@ -19,6 +19,11 @@ import { badRequest, unauthorized } from '../errors.js';
 import { parseBody } from '../validate.js';
 import * as assistantStore from '../assistant/store.js';
 import type { AssistantConversationRow } from '../assistant/store.js';
+import {
+  extractDeliveryLinksFromText,
+  hasNewPrLink,
+  updateDeliveryLinkStatuses,
+} from '../assistant/deliveryLinks.js';
 
 interface CallbackGrant {
   conversationId: string;
@@ -156,9 +161,22 @@ export async function applyExternalCallback(
     gateId = gate.id;
   }
 
+  let introducedNewPr = false;
+  if (body.reply && body.reply.trim()) {
+    const incomingLinks = extractDeliveryLinksFromText(body.reply);
+    const { previous } = await assistantStore
+      .mergeConversationDeliveryLinks(grant.conversationId, incomingLinks, (links) =>
+        updateDeliveryLinkStatuses(links, 'lody_session', 'running', 'done'),
+      )
+      .catch(() => ({ previous: [], merged: [] }));
+    introducedNewPr = hasNewPrLink(previous, incomingLinks);
+  }
+
   const nextStatus: DeskStatus = body.actionGate
     ? 'needs_you'
-    : body.deskStatus ?? (body.reply ? 'needs_you' : 'running');
+    : introducedNewPr
+      ? 'to_review'
+      : body.deskStatus ?? (body.reply ? 'needs_you' : 'running');
   await assistantStore.setConversationDeskStatus(grant.conversationId, nextStatus);
 
   return { ok: true, conversationId: grant.conversationId, ...(gateId ? { gateId } : {}) };

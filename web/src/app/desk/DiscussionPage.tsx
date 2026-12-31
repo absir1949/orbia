@@ -158,21 +158,22 @@ export function DiscussionPage() {
     refetchInterval: (q) => (q.state.data?.deskStatus === 'running' ? 3_000 : false),
   });
 
-  // If this thread's last assistant speaker is an external agent (e.g. Lody), keep it selected for follow-ups.
+  // On conversation load, if the very last assistant message came from an external agent, default to it once.
+  const syncedAdvisorConvRef = useRef<string | null>(null);
   useEffect(() => {
+    if (!conversationId || syncedAdvisorConvRef.current === conversationId) return;
     const msgs = chatQuery.data?.messages;
-    if (!msgs || msgs.length === 0) return;
-    for (let i = msgs.length - 1; i >= 0; i--) {
-      const sp = msgs[i].speakerAgentId;
-      if (sp) {
-        const matched = advisorMap.get(sp);
-        if (matched && 'runtime' in matched && matched.runtime === 'external') {
-          setSelectedAdvisorId(matched.id);
-        }
-        break;
+    if (!msgs) return;
+    syncedAdvisorConvRef.current = conversationId;
+    const lastAssistant = [...msgs].reverse().find((m) => m.role === 'assistant');
+    const sp = lastAssistant?.speakerAgentId;
+    if (sp) {
+      const matched = advisorMap.get(sp);
+      if (matched && 'runtime' in matched && matched.runtime === 'external') {
+        setSelectedAdvisorId(matched.id);
       }
     }
-  }, [chatQuery.data?.messages, advisorMap]);
+  }, [conversationId, chatQuery.data?.messages, advisorMap]);
 
   const treeQuery = useQuery({
     queryKey: ['tree', space],
